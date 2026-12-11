@@ -1,0 +1,340 @@
+# Examples
+
+Two kinds of example, all of which read the three short notes in
+[`docs/examples/notes`](examples/notes):
+
+- **Agent steps in a pipeline**: scripts that put `llmAgent` to work on
+  questions a model alone gets wrong (arithmetic, dates, your own files).
+- **Building pipelines with the Agent pane**: what to type into the
+  ChatterLang Composer's Agent pane to build and change a workflow.
+
+Run them from the root of a clone of this repository, so that the
+relative path `docs/examples/notes` points at the notes, or put your own
+notes in a folder of that name.
+
+## The model
+
+The examples leave `source` and `model` out, so they use talkpipe's
+configured default. Any model that is good at calling tools will do. They
+were tested with OpenAI's gpt-oss 120B through Ollama, as
+`gpt-oss:120b-cloud` (Ollama's cloud copy; `gpt-oss:120b` when it runs on
+your own server). Each passed at least 95% of 20 runs (see
+[How these examples are tested](#how-these-examples-are-tested)):
+
+```bash
+export TALKPIPE_DEFAULT_MODEL_SOURCE=ollama
+export TALKPIPE_DEFAULT_MODEL_NAME=gpt-oss:120b-cloud
+# only for an Ollama server on another machine:
+export TALKPIPE_OLLAMA_SERVER_URL=http://my-server:11434
+```
+
+The same two settings can go in `~/.talkpipe.toml` as
+`default_model_source` and `default_model_name`, or in the Composer's
+Edit ▸ Settings. To see each tool call as it happens, add
+`--logger_levels talkpipe_agents:INFO` to `chatterlang_script`.
+
+## Agent steps in a pipeline
+
+Save a script in a file, say `example.tp`, and run it with
+`chatterlang_script --script example.tp`.
+
+### 1. Arithmetic and dates, done by tools
+
+A model asked "how many days from June 2 to September 15" often answers
+from memory and is off by a day or two. Give it `calculator` and
+`days_between` and it works the answer out instead:
+
+<!-- check: arithmetic -->
+```
+INPUT FROM echo[data="How many days are there from 2026-06-02 to 2026-09-15?|What is 18% of 2480?|I save 125 a week. How many whole weeks until I have 3000?", delimiter="|"]
+| llmAgent[tools=["calculator", "days_between"],
+           system_prompt="Answer with the number first, then one short sentence. Use the tools for every calculation."]
+| print
+```
+
+```
+105 days. That is the span from June 2, 2026 to September 15, 2026.
+446.4 – that's 18% of 2,480.
+24 weeks. That is the smallest whole number of weeks to reach at least 3000.
+```
+
+`echo` splits its data on `delimiter`, so each question is one item, and
+each item gets an agent of its own. The tools are named in `tools=` and
+nothing else is available to the agent.
+
+### 2. Questions about your own notes
+
+The file tools are read-only: `list_files` lists a folder,
+`search_files` finds the files that contain some words, and `read_file`
+reads one. With them the agent looks the answer up instead of guessing:
+
+<!-- check: notes -->
+```
+INPUT FROM "When is my dentist appointment, and who is it with?"
+| llmAgent[tools=["list_files", "search_files", "read_file"],
+           system_prompt="You answer questions from the notes in the folder docs/examples/notes. Look in the notes before you answer, and say which file the answer came from."]
+| print
+```
+
+```
+Your dentist appointment is on April 14, 2026 at 09:00, with Dr. Okafor.
+(Answer taken from docs/examples/notes/health.md.)
+```
+
+The system prompt says where the notes are and asks for the file the
+answer came from, so you can check it.
+
+### 3. A list of questions, answered side by side
+
+Most talkpipe segments can read one field of an item (`field`) and store
+their result in another (`set_as`), so the rest of the item travels on.
+Here each question becomes a dictionary, the agent's answer is stored
+next to it, and `formatItem` prints both:
+
+<!-- check: side_by_side -->
+```
+INPUT FROM echo[data="When does the Lisbon trip start?|What is the hotel confirmation number?|How many days are there from the flu shot to 2026-12-01?", delimiter="|"]
+| toDict[field_list="_:question"]
+| llmAgent[field="question", set_as="answer",
+           tools=["list_files", "read_file", "days_between"],
+           system_prompt="You answer questions from the notes in the folder docs/examples/notes. Read the notes before you answer, and answer in one short sentence."]
+| formatItem[field_list="question:Question,answer:Answer"]
+| print
+```
+
+```
+Question: When does the Lisbon trip start?
+Answer: The Lisbon trip starts on 2026-06-02.
+
+Question: What is the hotel confirmation number?
+Answer: The hotel confirmation number is LX-4471.
+
+Question: How many days are there from the flu shot to 2026-12-01?
+Answer: There are 59 days between the flu shot (2026-10-03) and 2026-12-01.
+```
+
+The third question takes two steps: the agent reads the date of the flu
+shot from the notes, then hands both dates to `days_between`. Swap
+`formatItem` for `dumpsJsonl` to get JSON lines for another program.
+
+### 4. A rule of your own, as a tool written in ChatterLang
+
+`scriptTool` turns a short ChatterLang script into a tool. Here the
+office's agreed exchange rate becomes a tool, so the agent converts with
+that rate instead of one it remembers:
+
+<!-- check: script_tool -->
+```
+scriptTool[name="eur_to_usd",
+           description="Convert an amount in euros to US dollars at the agreed rate of 1.08. Pass the amount as a number.",
+           script="| cast[cast_type='float'] | scale[multiplier=1.08]"];
+
+INPUT FROM "My travel notes give a budget for the Lisbon trip. How much is that in US dollars?"
+| llmAgent[tools=["list_files", "read_file", "eur_to_usd"],
+           system_prompt="You answer questions from the notes in the folder docs/examples/notes. Use eur_to_usd for any conversion to dollars."]
+| print
+```
+
+```
+The budget for the Lisbon trip is 1,800 EUR, which is $1,944 at the
+agreed rate of 1.08.
+```
+
+The `scriptTool` statement ends with `;` and comes first: it registers
+`eur_to_usd` when the script is compiled, so the `llmAgent` after it can
+name it. The tool's body is any pipeline: a lookup in a file, a search
+of an index, a call to another model.
+
+### 5. A Python function as a tool
+
+From Python, any function with type hints and a docstring is a tool. The
+docstring tells the model what the tool does and what each argument
+means:
+
+<!-- check: python_tool -->
+```python
+from talkpipe.pipe import io
+
+from talkpipe_agents import LLMAgent
+
+RATES = {"A": 4.50, "B": 6.75, "C": 9.90}  # dollars per kilogram
+
+
+def shipping_cost(weight_kg: float, zone: str) -> str:
+    """The cost of shipping a parcel, in dollars.
+
+    Args:
+        weight_kg: The parcel's weight in kilograms.
+        zone: The destination zone: A, B or C.
+    """
+    rate = RATES.get(zone.strip().upper())
+    if rate is None:
+        return f"There is no zone {zone!r}; the zones are A, B and C."
+    return f"{weight_kg * rate:.2f}"
+
+
+questions = io.echo(
+    data="What does it cost to ship 4 kg to zone B?|What does it cost to ship 12 kg to zone C?",
+    delimiter="|",
+)
+agent = LLMAgent(
+    tools=[shipping_cost],
+    system_prompt="Answer in one sentence. Use shipping_cost for every price.",
+)
+for answer in (questions | agent)():
+    print(answer)
+```
+
+```
+Shipping a 4 kg parcel to zone B costs $27.00.
+Shipping a 12 kg parcel to zone C costs $118.80.
+```
+
+The rates live in your code, where they can be tested and changed, and
+the model decides when to call the function and with what. To use the
+tool from a ChatterLang script instead, register it by name with
+`register_agent_tool` (see [Getting started](getting-started.md)).
+
+## Building pipelines with the Agent pane
+
+Install the Composer with the `composer` extra and start it from the root
+of this repository:
+
+```bash
+pip install "talkpipe-agents[composer]"
+chatterlang_composer
+```
+
+The Agent pane is the column on the right. Its top line names the model
+it uses. To pick another, open **Agent settings**; empty fields follow
+Edit ▸ Settings ([details](composer.md#agent-settings)). Type a request in
+the box at the bottom and press Enter. The agent's steps scroll by as it
+works, and the canvas changes as it edits. Every change can be undone
+with Edit ▸ Undo.
+
+Once the workflow builds, the agent asks to run it, so that it can check
+the output against your request and fix what is wrong. Answer **Run**,
+or **Always allow** to stop the asking (Agent settings ▸ Test runs
+changes it back). The run shows in the Output tab, as if you had pressed
+**Run**.
+
+### 1. Count the words in each note
+
+Type:
+
+<!-- pane: words -->
+```text
+Build a workflow that lists the .md files in docs/examples/notes, reads each one, and prints each file's name with the number of words in it.
+```
+
+The agent looks up the components it needs and writes a pipeline such as:
+
+```
+INPUT FROM echo[data="docs/examples/notes/*.md"]
+| listFiles[full_path=True]
+| readtxt
+| lambda[expression="item.source.split('/')[-1] + ': ' + str(len(item.content.split())) + ' words'"]
+| print
+```
+
+The agent's test run, or your **Run**, prints:
+
+```
+health.md: 27 words
+house.md: 28 words
+travel.md: 24 words
+```
+
+Then change it. Type:
+
+<!-- pane: words_filter -->
+```text
+Only keep the notes that mention Lisbon.
+```
+
+The agent adds a filter, such as
+`| lambdaFilter[expression="'Lisbon' in item.content"]`, after the step
+that reads the files. Run again and only `travel.md: 24 words` is left.
+
+### 2. Put an agent in the workflow
+
+The pane can build workflows that use agents themselves. Start a **New
+chat** and clear the canvas (File ▸ New), then type:
+
+<!-- pane: questions -->
+```text
+Make a workflow where an agent that can use the calculator and days_between tools answers each of these questions, and prints each question with its answer: How many days are there from 2026-06-02 to 2026-09-15? What is 18% of 2480?
+```
+
+The result is close to example 3 above: the questions as dictionaries,
+an `llmAgent` step with `field="question"`, `set_as="answer"` and the two
+tools, and a step that prints both. Run it:
+
+```
+How many days are there from 2026-06-02 to 2026-09-15? => There are 105 days between June 2 2026 and September 15 2026.
+What is 18% of 2480? => 18% of 2,480 is 446.4.
+```
+
+### 3. Summarize each note with a model
+
+Again from a new workflow, type:
+
+<!-- pane: summaries -->
+```text
+Build a workflow that reads each .md file in docs/examples/notes, has a language model write a one-sentence summary of it, and prints the file's name followed by the summary.
+```
+
+The agent uses `llmPrompt`, which falls back to the same configured
+model, with `set_as` so the file's name stays on the item, and
+`multi_turn=False` so each summary sees only its own note:
+
+```
+INPUT FROM echo[data="docs/examples/notes/*.md"]
+| listFiles
+| readtxt
+| llmPrompt[field="content", set_as="summary", multi_turn=False,
+            system_prompt="Summarize the note in one sentence."]
+| fillTemplate[template="{title}: {summary}"]
+| print
+```
+
+```
+health.md: A dentist cleaning with Dr. Okafor on 2026-04-14 at 09:00, a flu shot on 2026-10-03, and a running club every Saturday at 08:00 by the river.
+house.md: The car registration must be renewed by 2026-03-30, the furnace filter needs changing every 90 days, and Rossi Plumbing (555-0142) is the plumber.
+travel.md: A Lisbon trip from 2026-06-02 to 2026-06-09 at Casa do Rio (confirmation LX-4471), with a budget of 1800 EUR.
+```
+
+Without `multi_turn=False`, `llmPrompt` keeps one conversation across
+the items, so the last summary would cover all three notes. The agent
+knows this; if a run shows it, ask it to fix it.
+
+### Asking for changes
+
+- **Select a step first** and the agent is told which one, so "change
+  this to read PDF files" or "put the answer in a field called reply"
+  needs no step name.
+- **Ask about a failure.** After a run fails, "Why did that fail?" lets
+  the agent read the Output tab (`get_output`) and fix the workflow.
+- **Be specific about the output** ("print the name and the count",
+  "one line per file"): the agent builds what you describe.
+- Each change is one undo step, and **New chat** starts the conversation
+  over without touching the canvas.
+
+## How these examples are tested
+
+`docs/examples/check_examples.py` runs every example on this page
+against a live model, as written here. Each ChatterLang and Python
+example is run by itself. Each pane example is typed into a real
+(offscreen) Composer, with test runs allowed, and the workflow it builds
+is then run. The script
+checks every answer: the numbers and names above, and for the pane, that
+the workflow builds without problems and prints what it should.
+
+```bash
+export TALKPIPE_DEFAULT_MODEL_SOURCE=ollama TALKPIPE_DEFAULT_MODEL_NAME=gpt-oss:120b-cloud
+python docs/examples/check_examples.py --repeat 20
+```
+
+It prints a pass count per example, and the failures in full. The pane
+examples need the `composer` extra. The offline test suite checks only
+that every script on this page compiles (`tests/test_examples_doc.py`).

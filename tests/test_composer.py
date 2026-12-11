@@ -324,3 +324,111 @@ def test_the_instructions_teach_chatterlang():
     prompt = agent_pane.system_prompt()
     assert "INPUT FROM" in prompt
     assert "set_as" in prompt
+
+
+def test_the_build_report_says_what_running_would_hit():
+    assert agent_pane.build_report(SCRIPT) == "It builds: every step can be created."
+    bad = agent_pane.build_report(
+        'INPUT FROM echo[data="a"] | lambda[expression="len(filename)"]'
+    )
+    assert bad.startswith("It does not build.")
+    assert "prohibited pattern 'file'" in bad
+    assert agent_pane.build_report("") == "The workflow is empty."
+
+
+def test_edits_report_whether_the_workflow_builds(window):
+    found = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(window.composer, lambda f: f(), lambda: True)
+    }
+    said = found["set_script"](script=SCRIPT)
+    assert "It builds" in said
+    assert "call test_run" in said
+    broken = found["add_step"](
+        name="lambda",
+        after=window.composer.steps()[0]["id"],
+        params={"expression": "item +"},
+    )
+    assert "It does not build" in broken
+    assert "test_run" not in broken
+    # without test runs the tool is not there, nor the nudge
+    plain = agent_pane.workflow_tools(window.composer, lambda f: f())
+    assert "test_run" not in {t.tool_name for t in plain}
+
+
+def run_allowed(pane, mode):
+    settings = pane.agent_settings
+    settings.test_runs.setCurrentIndex(settings.test_runs.findData(mode))
+
+
+def test_the_agent_can_test_run_the_workflow(window, pane, scripted_model):
+    run_allowed(pane, "always")
+    scripted_model.call("set_script", script=SCRIPT).call("test_run").say(
+        "It prints a and b."
+    )
+    pane.send("Make it and check it.")
+    wait(pane, timeout=60)
+    name, status, text = scripted_model.tool_results[1]
+    assert (name, status) == ("test_run", "success")
+    assert "exit code 0" in text
+    assert "a\nb" in text
+    assert "a\nb" in window.composer.output()  # the run shows in the Output tab
+
+
+def test_a_test_run_the_user_does_not_allow_does_not_happen(
+    window, pane, scripted_model
+):
+    run_allowed(pane, "never")
+    scripted_model.call("set_script", script=SCRIPT).call("test_run").say("Press Run.")
+    pane.send("Make it and check it.")
+    wait(pane)
+    assert "did not allow a test run" in scripted_model.tool_results[1].text
+    assert not window.composer.output()
+
+
+def test_asking_each_time_asks_and_a_closed_question_means_no(pane, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: asked.append(box.text()))
+    run_allowed(pane, "ask")
+    assert pane.permit_run() is False
+    assert "wants to run the workflow" in asked[0]
+    run_allowed(pane, "always")
+    assert pane.permit_run() is True
+
+
+def test_edits_note_an_llm_prompt_that_shares_one_conversation(window):
+    found = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(window.composer, lambda f: f())
+    }
+    said = found["set_script"](
+        script='INPUT FROM echo[data="a,b"] | llmPrompt[system_prompt="x"] | print'
+    )
+    assert "keeps one conversation" in said
+    said = found["set_script"](
+        script='INPUT FROM echo[data="a,b"] | llmPrompt[multi_turn=False] | print'
+    )
+    assert "keeps one conversation" not in said
+
+
+def test_the_agent_can_list_the_tools_an_agent_step_can_use(window):
+    found = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(window.composer, lambda f: f())
+    }
+    listed = found["list_agent_tools"]()
+    assert "calculator: Evaluate an arithmetic expression" in listed
+    assert "days_between:" in listed
+
+
+def test_a_test_run_waits_until_the_problems_are_fixed(window, pane, scripted_model):
+    run_allowed(pane, "always")
+    scripted_model.call(
+        "set_script", script='INPUT FROM echo[data="a"] | print;\n| print'
+    ).call("test_run").say("Fixing.")
+    pane.send("Make it.")
+    wait(pane)
+    assert scripted_model.tool_results[1].text.startswith("Not run: fix these problems")
+    assert not window.composer.output()

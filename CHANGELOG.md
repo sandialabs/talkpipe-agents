@@ -32,9 +32,29 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   calls, time and token budgets, summarizing and extra instructions can
   be set too. All of it is remembered, and a change carries the
   conversation on.
+- The Agent pane's agent checks its work. Every edit's reply says whether
+  the workflow builds, so it catches what the canvas cannot see, such as
+  a `lambda` expression talkpipe refuses (`check_workflow` does the same
+  at any time). With the user's permission, which Agent settings ▸ Test
+  runs sets to ask each time (the default), allowed or never, it runs the
+  workflow as Run does and fixes it until the output is what was asked
+  for (`test_run`).
+- `docs/examples.md`: worked examples of agent steps in pipelines
+  (arithmetic and dates, questions about your notes, answers kept next
+  to their questions, a ChatterLang script and a Python function as
+  tools) and of building pipelines in the Agent pane, with sample notes.
+  `docs/examples/check_examples.py` runs them against a live model
+  and checks every answer.
 - A `composer` extra, which installs talkpipe 1.5 with its Composer. On
   older talkpipe releases the declarations do nothing and the segments
   work as before.
+
+### Fixed
+
+- A tool call the model server could not parse is retried again with
+  newer Ollama servers and Ollama's cloud, whose error is worded
+  differently ("the model returned a tool call that could not be
+  parsed"); it used to end the run.
 
 ## 0.4.0 (2026-11-05)
 

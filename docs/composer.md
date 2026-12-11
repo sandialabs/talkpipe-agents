@@ -85,13 +85,27 @@ The agent works with the same Composer the user does:
   is installed, so it uses real components and parameters.
 - `set_script` and `add_script` write ChatterLang. `add_step`,
   `set_params`, `remove_step`, `link` and `unlink` edit single steps.
+- `check_workflow` builds every step as Run would, without running
+  anything. It catches what the canvas cannot see, such as a `lambda`
+  expression that is not valid Python. Every edit tool's reply includes
+  the same report, along with the Problems list.
+- `test_run` runs the workflow as the Run button does and reads what it
+  printed. The run shows in the Output tab as usual. The agent uses it
+  once the workflow builds, to check the output against what you asked
+  for. It will not run while the Composer reports a problem. **Test
+  runs** in Agent settings decides whether it may: **Ask each
+  time** (the default: a dialog asks, and its **Always allow** button
+  stops the asking), **Allowed**, or **Never**. A run is stopped after
+  three minutes.
+- `list_agent_tools` lists the tools an `llmAgent` step can name in
+  `tools=`, so a workflow with an agent in it uses the shipped tools
+  instead of reinventing them.
 - `get_output` reads what the last run printed.
 
 Every edit goes through the Composer's plugin API. Each one is checked
 and drawn at once, and Undo takes it back. A script that does not parse
-changes nothing. The agent reads the Problems list after each change and
-fixes what it finds before it answers. It never runs the workflow; you
-press Run. Each step it takes shows in the pane as it happens, and a
+changes nothing. The agent fixes what the edit replies report before it
+answers. Each step it takes shows in the pane as it happens, and a
 message gets up to 30 model calls.
 
 ### Agent settings
@@ -115,6 +129,7 @@ The other fields:
 | Model calls | Model calls per message (30 by default); one call may make several tool calls |
 | Time | A time budget per message; once it is spent, the agent answers with what it has |
 | Tokens | A soft cap on the input and output tokens of one message |
+| Test runs | Whether the agent may run the workflow to check its output: ask each time, allowed, or never |
 | Summarize the start of long conversations | Have the model summarize old messages instead of dropping them |
 | Extra instructions | Added to the agent's instructions, e.g. "Prefer local models" |
 

@@ -48,8 +48,12 @@ logger = logging.getLogger(__name__)
 
 _ARGS_CHARS = 120
 _ERROR_CHARS = 200
-# What Ollama's error says when it cannot decode the model's tool call.
-_UNPARSED_TOOL_CALL = "error parsing tool call"
+# What Ollama's error says when it cannot decode the model's tool call
+# (older servers, then the wording of newer ones and Ollama's cloud).
+_UNPARSED_TOOL_CALL = (
+    "error parsing tool call",
+    "tool call that could not be parsed",
+)
 
 
 class AgentHooks(HookProvider):
@@ -152,4 +156,7 @@ class AgentRetryStrategy(ModelRetryStrategy):
     attempt count), extended to a tool call the server failed to parse."""
 
     def is_retryable(self, exception: Exception) -> bool:
-        return super().is_retryable(exception) or _UNPARSED_TOOL_CALL in str(exception)
+        said = str(exception)
+        return super().is_retryable(exception) or any(
+            wording in said for wording in _UNPARSED_TOOL_CALL
+        )

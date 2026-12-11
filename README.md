@@ -155,6 +155,9 @@ writes it to `chatterlang_ref.html`/`chatterlang_ref.txt`, and
   reply; a talkpipe search index put before the model as Strands
   memory (`SearchMemoryStore`); the session, judge and hook on their
   own; testing it offline with `ScriptedJudge`.
+- [Examples](docs/examples.md) — agent steps that do arithmetic,
+  answer from your own notes and use your own rules as tools, and what
+  to type into the Composer's Agent pane to build and change a pipeline.
 - [In the ChatterLang Composer](docs/composer.md) — what the
   segments declare to talkpipe 1.5's tools (types, configured model,
   a check that tests the model), and the Agent pane that builds and

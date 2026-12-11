@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import threading
+import warnings
 from collections.abc import Callable
 from importlib import resources
 from typing import Any, TypeVar, cast
@@ -35,6 +36,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -74,13 +76,19 @@ INTRO = (
 SYSTEM_PROMPT = """You help the user build and change a talkpipe workflow in the ChatterLang Composer. A workflow is a ChatterLang script, drawn as steps (sources and segments) linked on a canvas; the user sees every change you make at once and can undo it.
 
 How to work:
+- An llmAgent step names its tools in tools=, e.g. tools=["calculator", "days_between"]. Those names are agent tools, not components: list_agent_tools lists them. Use scriptTool only to make a tool that does not exist yet, never to define one that list_agent_tools shows.
+- Do not leave debugging steps such as diagPrint in the workflow: the user sees only what they asked for printed.
+- To read the files in a folder: INPUT FROM echo[data="folder/*.md"] | listFiles | readtxt (each item then has content, source and title). exec runs a command without a shell, so wildcards such as *.md are not expanded there.
+- Use the values the user gave (a folder, a question, a number) as parameters. Do not add steps that ask the user something when it runs unless the user asks for that.
+- If test_run shows an error or the wrong output, change the workflow and run it again; do not answer with a workflow whose last run failed.
 - Look before you change: call get_workflow to see the steps, their ids, parameters, what each receives and emits, and the problems the Composer found.
 - Use only components that exist. Find them with find_components and read describe_component before using one; never invent a component or a parameter name. fits_after lists the segments that can follow a step.
-- When no component does a small transformation, lambda[expression="..."] applies a Python expression to each item (the item is called item), e.g. lambda[expression="item.upper()"].
+- When no component does a small transformation, lambda[expression="..."] applies a Python expression to each item (the item is called item; a dictionary's keys are also variables), e.g. lambda[expression="item.upper()"]. Items from file readers and many other segments are objects, not dictionaries, so item['content'] fails on them: to work on one field, give lambda field= and use item for that field's value, which works for both, e.g. lambda[field="content", expression="len(item.split())", set_as="words"]. To put several fields on one line, use fillTemplate, e.g. fillTemplate[template="{title}: {summary}"], not a lambda that indexes the item. For safety lambda refuses an expression that contains any of these letters anywhere, even inside a name or a string: import, exec, eval, compile, open, file, input, dir, vars, locals, globals, getattr, setattr, super, property, __ . So call a field "name" or "path", never "filename" or "directory". Inside a lambda use single quotes for strings and no f-strings.
 - For a new workflow or a large rewrite, write the whole ChatterLang script with set_script (add_script adds pipelines beside what is there). For small changes, edit the steps: add_step, set_params, remove_step, link, unlink.
-- After changing the workflow, call get_workflow again and fix every problem it lists before you answer.
+- Every edit tool replies with the Composer's problems and with whether the workflow builds (every step created as Run would create it). Fix whatever they report, and do not answer until the last edit says it builds without problems. check_workflow tells you the same at any time.
+- llmPrompt keeps one conversation across all the items it receives unless multi_turn=False, so every answer sees the earlier items. For a separate answer per item (a summary, a label, an extraction) set multi_turn=False.
 - Leave a parameter out to keep its default; model and source parameters fall back to the user's configuration, so leave them out unless the user names a model.
-- Do not run the workflow: the user runs it with the Run button. get_output shows what the last run printed, to help with a failure.
+- When you have test_run, use it once the workflow builds, to see whether it prints what the user asked for, and fix it until it does. A workflow that calls a model costs a request per item, so run it when you think it is right, not after every edit. Without test_run, or when the user does not allow the run, the user runs the workflow with the Run button; get_output shows what the last run printed.
 - Answer briefly: say what you changed, or what you would need to know.
 
 ChatterLang, in short:
@@ -140,14 +148,33 @@ class _OnUi(QObject):
 
 
 def workflow_tools(
-    composer: Composer, on_ui: Callable[[Callable[[], str]], str]
+    composer: Composer,
+    on_ui: Callable[[Callable[[], str]], str],
+    permit_run: Callable[[], bool] | None = None,
 ) -> list[Any]:
-    """The tools the agent reads and edits the workflow with. Each runs its
+    """The tools the agent reads and edits the workflow with. With
+    ``permit_run`` (called on the Qt thread; whether the user lets this run
+    happen) the agent may also run the workflow to see what it prints. Each
+    runs its
     work on the Qt thread through ``on_ui``."""
+
+    def built(said: str) -> str:
+        """``said``, whether the workflow builds, and what to do next."""
+        report = build_report(composer.script())
+        said += " " + report + shared_conversations(composer)
+        if permit_run is not None and report.startswith("It builds"):
+            said += " Next: call test_run to see what it prints before you answer."
+        return said
 
     def problems_of(step_id: str) -> str:
         found = composer.step(step_id)["problems"]
-        return " Problems: " + "; ".join(found) if found else ""
+        return built(" Problems: " + "; ".join(found) if found else "")
+
+    def after_edit(said: str) -> str:
+        found = composer.problems()
+        return built(
+            said + (" Problems: " + "; ".join(found) if found else " No problems.")
+        )
 
     @tool
     def get_workflow() -> str:
@@ -293,14 +320,14 @@ def workflow_tools(
         def edit() -> str:
             if not composer.steps():
                 composer.import_script(script)  # changes nothing if it fails
-                return _after_edit(composer, "The workflow is now that script.")
+                return after_edit("The workflow is now that script.")
             composer.clear()
             try:
                 composer.import_script(script)
             except WorkflowError:
                 composer.undo()  # back to the workflow as it was
                 raise
-            return _after_edit(composer, "The workflow is now that script.")
+            return after_edit("The workflow is now that script.")
 
         return on_ui(edit)
 
@@ -314,7 +341,7 @@ def workflow_tools(
 
         def edit() -> str:
             composer.import_script(script)
-            return _after_edit(composer, "Added.")
+            return after_edit("Added.")
 
         return on_ui(edit)
 
@@ -362,7 +389,7 @@ def workflow_tools(
 
         def edit() -> str:
             composer.remove_step(step_id)
-            return _after_edit(composer, f"Removed {step_id}.")
+            return after_edit(f"Removed {step_id}.")
 
         return on_ui(edit)
 
@@ -392,16 +419,37 @@ def workflow_tools(
 
         def edit() -> str:
             composer.unlink(upstream, downstream)
-            return f"Unlinked {upstream} from {downstream}."
+            return after_edit(f"Unlinked {upstream} from {downstream}.")
 
         return on_ui(edit)
+
+    @tool
+    def check_workflow() -> str:
+        """Build the workflow as Run would, without running it, and say what
+        is wrong: a component that cannot be created with its parameters (a
+        lambda expression that is not valid Python, say), an unknown name,
+        or items of the wrong type. Call it after every change."""
+        return build_report(on_ui(composer.script))
+
+    @tool
+    def list_agent_tools() -> str:
+        """The tools an llmAgent step can name in its tools= parameter
+        (calculator, days_between, read_file, ...), each with what it does.
+        They are not components: find_components does not list them."""
+        from .tools import agent_tool_names, resolve_agent_tools
+
+        lines = []
+        for name in agent_tool_names():
+            spec = resolve_agent_tools([name])[0].tool_spec
+            lines.append(f"{name}: {spec['description'].strip().splitlines()[0]}")
+        return "\n".join(lines)
 
     @tool
     def get_output() -> str:
         """What the last run of the workflow printed (its end)."""
         return on_ui(lambda: composer.output()[-MAX_OUTPUT:] or "Nothing has run yet.")
 
-    return [
+    tools = [
         get_workflow,
         find_components,
         describe_component,
@@ -413,14 +461,132 @@ def workflow_tools(
         remove_step,
         link,
         unlink,
+        check_workflow,
+        list_agent_tools,
         get_output,
     ]
+    if permit_run is not None:
+        allowed = permit_run
+
+        @tool
+        def test_run() -> str:
+            """Run the workflow as the user's Run button does, wait for it to
+            end, and return what it printed. The user may be asked first.
+            Use it once the workflow builds, to see whether it prints what
+            the user asked for; then fix it and run it again. A workflow
+            that calls a model costs a request per item."""
+            return run_and_wait(composer, on_ui, allowed)
+
+        tools.append(test_run)
+    return tools
 
 
-def _after_edit(composer: Composer, said: str) -> str:
-    """What an edit tells the agent: ``said``, and the problems now."""
-    found = composer.problems()
-    return said + (" Problems: " + "; ".join(found) if found else " No problems.")
+#: The longest a test run may take before it is stopped, in seconds.
+RUN_TIMEOUT = 180.0
+
+
+def run_and_wait(
+    composer: Composer,
+    on_ui: Callable[[Callable[[], Any]], Any],
+    permit: Callable[[], bool],
+    timeout: float = RUN_TIMEOUT,
+) -> str:
+    """Run the workflow through the Composer (its Output tab shows the
+    run), wait for it in this worker thread, and return the output."""
+    done = threading.Event()
+    code: list[int] = []
+
+    def finished(mode: str, exit_code: int) -> None:
+        if mode == "run":
+            code.append(exit_code)
+            done.set()
+
+    def start() -> str:
+        if composer.is_running():
+            return "A run is already going; wait for it or ask the user to stop it."
+        if not composer.steps():
+            return "The workflow is empty."
+        if composer.problems():
+            return "Not run: fix these problems first. " + "; ".join(
+                composer.problems()
+            )
+        if not permit():
+            return (
+                "The user did not allow a test run. Say that they can press "
+                "Run and ask you about the output."
+            )
+        composer.run_finished.connect(finished)
+        composer.run()
+        if not composer.is_running():
+            composer.run_finished.disconnect(finished)
+            return "The run did not start: " + (composer.output() or "no reason given.")
+        return ""
+
+    refused = str(on_ui(start))
+    if refused:
+        return refused
+    if not done.wait(timeout):
+        on_ui(composer.stop)
+        done.wait(10)
+        note = f" (stopped after {timeout:.0f} seconds)"
+    else:
+        note = ""
+    on_ui(lambda: composer.run_finished.disconnect(finished))
+    output = on_ui(composer.output)[-MAX_OUTPUT:].strip()
+    if not output:
+        output = (
+            "NOTHING. That is almost never what the user wants: a step dropped "
+            "every item. Usually it is a filter that never matches, such as "
+            "'Lisbon' in item.lower() (the lower-cased text has no capital "
+            "L), or a step whose result is not printed. Find that step and "
+            "fix it, then run again."
+        )
+    status = f"exit code {code[0]}" if code else "no exit code"
+    output += on_ui(lambda: shared_conversations(composer))
+    return (
+        f"The run ended{note}, {status}. It printed:\n{output}\n\n"
+        "Check this against every part of the user's request (each thing "
+        "they asked to see printed, and how). If anything is missing or "
+        "wrong, fix the workflow and run it again."
+    )
+
+
+def shared_conversations(composer: Composer) -> str:
+    """A note on each llmPrompt step that will keep one conversation across
+    its items (multi_turn left at its default), the slip that makes one
+    item's answer about the items before it."""
+    shared = [
+        s["id"]
+        for s in composer.steps()
+        if s["name"] == "llmPrompt" and "multi_turn" not in s["params"]
+    ]
+    if not shared:
+        return ""
+    return (
+        f" Note: llmPrompt {', '.join(shared)} keeps one conversation across "
+        "all its items, so each answer also sees the earlier items (a later "
+        "item's summary then covers the earlier items too). Set "
+        "multi_turn=False unless that is what the user wants."
+    )
+
+
+def build_report(script: str) -> str:
+    """What compiling ``script`` finds: the error that stops it, or the
+    warnings it gives. Nothing runs; the steps are only created."""
+    if not script.strip():
+        return "The workflow is empty."
+    from talkpipe.chatterlang import compiler
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            compiler.compile(script)
+        except Exception as e:  # whatever creating a step raises
+            return f"It does not build. {type(e).__name__}: {e}"
+    found = list(dict.fromkeys(str(w.message) for w in caught))
+    if not found:
+        return "It builds: every step can be created."
+    return "It builds, with warnings: " + " | ".join(found)
 
 
 class _Input(QPlainTextEdit):
@@ -508,6 +674,17 @@ class AgentSettings(QWidget):
         self.summarizing.setToolTip(
             "Have the model summarize old messages instead of dropping them"
         )
+        self.test_runs = QComboBox()
+        for label, mode in (
+            ("Ask each time", "ask"),
+            ("Allowed", "always"),
+            ("Never", "never"),
+        ):
+            self.test_runs.addItem(label, mode)
+        self.test_runs.setToolTip(
+            "Whether the agent may run the workflow, as the Run button does, "
+            "to check what it prints"
+        )
         self.instructions = QPlainTextEdit()
         self.instructions.setPlaceholderText(
             'Extra instructions for the agent, e.g. "Prefer local models."'
@@ -531,6 +708,7 @@ class AgentSettings(QWidget):
         form.addRow("Model calls", self.max_turns)
         form.addRow("Time", self.max_seconds)
         form.addRow("Tokens", self.max_total_tokens)
+        form.addRow("Test runs", self.test_runs)
         form.addRow(self.summarizing)
         form.addRow(self.instructions)
         form.addRow(self.error)
@@ -549,6 +727,7 @@ class AgentSettings(QWidget):
         for box in (self.max_turns, self.max_seconds, self.max_total_tokens):
             box.valueChanged.connect(self._save)
         self.summarizing.toggled.connect(self._save)
+        self.test_runs.currentIndexChanged.connect(self._save)
         self.instructions.textChanged.connect(self._save)
 
     # -- remembering -------------------------------------------------------
@@ -565,6 +744,9 @@ class AgentSettings(QWidget):
         self.max_seconds.setValue(int(self._value("max_seconds", 0)))
         self.max_total_tokens.setValue(int(self._value("max_total_tokens", 0)))
         self.summarizing.setChecked(str(self._value("summarizing", "false")) == "true")
+        self.test_runs.setCurrentIndex(
+            max(0, self.test_runs.findData(str(self._value("test_runs", "ask"))))
+        )
         self.instructions.setPlainText(str(self._value("instructions")))
 
     def _save(self) -> None:
@@ -580,6 +762,7 @@ class AgentSettings(QWidget):
             "summarizing", "true" if self.summarizing.isChecked() else "false"
         )
         store.setValue("instructions", self.instructions.toPlainText().strip())
+        store.setValue("test_runs", self.test_runs.currentData())
         self.refresh()
         self.changed.emit()
 
@@ -591,6 +774,7 @@ class AgentSettings(QWidget):
         self.max_seconds.setValue(0)
         self.max_total_tokens.setValue(0)
         self.summarizing.setChecked(False)
+        self.test_runs.setCurrentIndex(0)
         self.instructions.clear()
 
     # -- what the settings give --------------------------------------------
@@ -807,10 +991,37 @@ class AgentPane(QWidget):
             prompt += f"\n\nThe user's own instructions:\n{instructions}"
         return AgentChat(
             system_prompt=prompt,
-            tools=workflow_tools(self.composer, on_ui),
+            tools=workflow_tools(self.composer, on_ui, self.permit_run),
             progress=lambda line: self._progress.emit(conversation, line),
             **options,
         )
+
+    def permit_run(self) -> bool:
+        """Whether the agent may run the workflow now (the Qt thread): as
+        Agent settings say, asking the user when they say so."""
+        mode = self.agent_settings.test_runs.currentData()
+        if mode != "ask":
+            return bool(mode == "always")
+        box = QMessageBox(self)
+        box.setWindowTitle("Agent")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText(
+            "The agent wants to run the workflow, as Run does, to check what it prints."
+        )
+        box.setInformativeText(
+            "A workflow that calls a model costs a request per item. Agent "
+            "settings ▸ Test runs changes this."
+        )
+        run = box.addButton("Run", QMessageBox.ButtonRole.AcceptRole)
+        always = box.addButton("Always allow", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Don't run", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is always:
+            self.agent_settings.test_runs.setCurrentIndex(
+                self.agent_settings.test_runs.findData("always")
+            )
+            return True
+        return box.clickedButton() is run
 
     def _chat_for_next_message(self) -> AgentChat:
         """The chat to send to: the current one, or, when the settings

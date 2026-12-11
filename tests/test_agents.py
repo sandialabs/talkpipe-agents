@@ -255,14 +255,15 @@ class _UnparsedToolCallOnce(ScriptedModel):
     tool call, then plays its script."""
 
     failed = False
+    error = (
+        "error parsing tool call: raw='{\"a\": 2', "
+        "err=unexpected end of JSON input (status code: -1)"
+    )
 
     async def stream(self, *args, **kwargs):
         if not self.failed:
             self.failed = True
-            raise RuntimeError(
-                "error parsing tool call: raw='{\"a\": 2', "
-                "err=unexpected end of JSON input (status code: -1)"
-            )
+            raise RuntimeError(self.error)
         async for event in super().stream(*args, **kwargs):
             yield event
 
@@ -287,6 +288,20 @@ def test_unparsed_tool_call_is_retried(no_retry_delay):
         model.call("add", a=1, b=1).say("2")
         assert chat.ask("1 + 1?") == "2"
     assert added == [(2, 3), (1, 1)]
+
+
+def test_the_newer_wording_of_an_unparsed_tool_call_is_retried(no_retry_delay):
+    """Newer Ollama servers (and Ollama's cloud) word the same error
+    differently; it is retried all the same."""
+    model = _UnparsedToolCallOnce().call("add", a=4, b=4).say("8")
+    model.error = (
+        "the model returned a tool call that could not be parsed; retry the "
+        "request or try a different model (ref: 5e5e3b05) (status code: -1)"
+    )
+    with scripted_source(model=model):
+        chat = AgentChat(source="scripted", model="test", tools=["add"])
+        assert chat.ask("4 + 4?") == "8"
+    assert added[-1] == (4, 4)
 
 
 def test_other_model_errors_are_not_retried():
