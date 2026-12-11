@@ -2,10 +2,12 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [ main, 'bugfix/**', 'feature/**', 'chore/**' ]
+    # feat/io-signatures: the long-running branch of talkpipe 1.5 support,
+    # merged into main when it is ready; every commit to it runs the gate.
+    branches: [ main, feat/io-signatures, 'bugfix/**', 'feature/**', 'chore/**' ]
     tags: [ 'v*' ]   # a version tag runs the gate and then publish-registry
   pull_request:
-    branches: [ main, 'bugfix/**', 'feature/**', 'chore/**' ]
+    branches: [ main, feat/io-signatures, 'bugfix/**', 'feature/**', 'chore/**' ]
   release:
     types: [ published ]
 
