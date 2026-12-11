@@ -20,6 +20,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A check for `llmAgent` and `judgeFindings`: the Composer's test mark
   (or `talkpipe.catalog.check_step`) builds the step's model and has it
   answer one short prompt, and says what is wrong when it cannot.
+- An Agent pane for talkpipe's ChatterLang Composer: a chat beside the
+  canvas that builds and changes the workflow. Its agent reads the
+  workflow, looks up the installed components and edits the canvas
+  through the Composer's plugin API, so every change is checked, drawn
+  and undoable, and it fixes the problems the Composer reports before it
+  answers. It never runs the workflow. The model is chosen in the pane
+  (empty fields mean the configured defaults) and remembered.
 - A `composer` extra, which installs talkpipe 1.5 with its Composer. On
   older talkpipe releases the declarations do nothing and the segments
   work as before.

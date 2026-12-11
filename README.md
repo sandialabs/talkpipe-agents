@@ -155,6 +155,10 @@ writes it to `chatterlang_ref.html`/`chatterlang_ref.txt`, and
   reply; a talkpipe search index put before the model as Strands
   memory (`SearchMemoryStore`); the session, judge and hook on their
   own; testing it offline with `ScriptedJudge`.
+- [In the ChatterLang Composer](docs/composer.md) — what the
+  segments declare to talkpipe 1.5's tools (types, configured model,
+  a check that tests the model), and the Agent pane that builds and
+  changes a workflow on the Composer's canvas from a chat.
 - [Design](docs/design.md) — how the package is structured, the reply
   hygiene both entry points share, where Strands fits, and where the
   layer came from.

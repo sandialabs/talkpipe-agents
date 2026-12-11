@@ -98,6 +98,11 @@ agents = "talkpipe_agents"
 
 # The scripted_model fixture (see talkpipe_agents.testing) is available in
 # any pytest run where this package is installed.
+# The Agent pane of talkpipe's ChatterLang Composer (the composer extra).
+# Only the Composer loads it, so a plain install never imports Qt.
+[project.entry-points."talkpipe.composer.plugins"]
+agent = "talkpipe_agents.composer:plugin"
+
 [project.entry-points.pytest11]
 talkpipe_agents = "talkpipe_agents._pytest_plugin"
 

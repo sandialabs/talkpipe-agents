@@ -1,0 +1,100 @@
+# In the ChatterLang Composer
+
+talkpipe 1.5 comes with the ChatterLang Composer (`chatterlang_composer`),
+a desktop app for building workflows by drag and drop. This package works
+with it in two ways: its segments tell the Composer what they take, emit
+and need, and it adds an **Agent** pane, a chat that builds and changes
+the workflow on the canvas.
+
+Both need the `composer` extra, which installs talkpipe 1.5 with the
+Composer:
+
+```bash
+pip install "talkpipe-agents[composer]"
+chatterlang_composer
+```
+
+Without it the segments work as before on any talkpipe from 1.1; the
+declarations below simply have no effect.
+
+## What the segments declare
+
+| Segment | Takes | Emits |
+|---|---|---|
+| `llmAgent` | text: the item, or its `field` (anything else is turned into text) | the answer, or the item with the answer under `set_as` |
+| `judgeFindings` | an item with the findings, the question and the optional fields (each may be missing) | the item with the judgements under `set_as` (with `drop_ignored`, the kept findings) |
+| `scriptTool`, `findingTool` | anything | the items they receive |
+
+With the findings loop on (`judge=True` or `findings=True`), `llmAgent`
+also reads `question_field` and sets `findings_as`. Because of these
+declarations the Composer marks where each step fits and fills in `field`
+when you attach one, and the ChatterLang compiler warns about a mistake
+before anything runs, such as `set_as` on a plain string:
+
+```
+INPUT FROM echo[data="a"] | llmAgent[set_as="answer"]
+```
+
+(wrap the string first: `| toDict[field_list="_:question"] |
+llmAgent[field="question", set_as="answer"]`).
+
+`model` and `source` on `llmAgent` and `judgeFindings` are marked as read
+from the configuration (`default_model_name`, `default_model_source`), so
+the Composer shows the configured model in the empty field.
+
+## Testing a step
+
+`llmAgent` and `judgeFindings` declare a check, so the Composer shows the
+test mark on their steps. Testing one builds the step's model (its
+`source`, `model` and `model_params`, or the configured defaults) and has
+it answer one short prompt, which is one very small request to the
+provider. A failure says why, in the provider's words:
+
+```
+model 'qwen3:4b' did not answer via ollama: ResponseError: model 'qwen3:4b'
+not found (on the Ollama server at http://deeplearn:11434; pull it there
+with `ollama pull qwen3:4b`)
+```
+
+The same check runs outside the Composer:
+
+```python
+from talkpipe import catalog
+
+print(catalog.check_step('llmAgent[source="ollama", model="llama3.2"]'))
+```
+
+A passed check stays valid while `model`, `source` and `model_params` keep
+their values. `scriptTool` and `findingTool` need no outside service and
+declare no check.
+
+## The Agent pane
+
+The pane is a column to the right of the Selected step panel; the View
+and Plugins menus show it again after it is closed. Choose the model at
+the top. Empty fields mean talkpipe's configured defaults, and the choice
+is remembered. Then ask for a workflow ("read the PDFs in a folder and
+summarize each with a model") or for a change to the one on the canvas
+("only keep the first two items"). When a step is selected, the agent is
+told which one, so "change this to…" works.
+
+The agent works with the same Composer the user does:
+
+- `get_workflow` reads the script, each step (its id, parameters, what it
+  receives and emits, its problems) and the Problems list.
+- `find_components`, `describe_component` and `fits_after` look up what
+  is installed, so it uses real components and parameters.
+- `set_script` and `add_script` write ChatterLang. `add_step`,
+  `set_params`, `remove_step`, `link` and `unlink` edit single steps.
+- `get_output` reads what the last run printed.
+
+Every edit goes through the Composer's plugin API. Each one is checked
+and drawn at once, and Undo takes it back. A script that does not parse
+changes nothing. The agent reads the Problems list after each change and
+fixes what it finds before it answers. It never runs the workflow; you
+press Run. Each step it takes shows in the pane as it happens, and a
+message gets up to 30 model calls.
+
+The pane uses `AgentChat` with these tools, so a model that handles tool
+calls well works best. Tests drive it offline with the scripted model,
+like any other agent (see [testing](testing.md)).

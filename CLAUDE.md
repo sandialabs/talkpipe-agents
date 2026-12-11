@@ -30,7 +30,11 @@ design ("Putting Agents in their Place").
   (`AgentHooks`: progress lines + leak scrubbing as Strands stores
   messages), `replies.py` (`ask_and_clean` under Strands `limits`, with
   the empty-reply retry), `support.py` (`teller`, `strip_think`,
-  `strip_tool_leak`), `testing.py` (`ScriptedModel` + `scripted_source`,
+  `strip_tool_leak`), `declared.py` (what the
+  segments declare to talkpipe 1.5: config markers, the model check, a
+  no-op fallback for older talkpipe), `composer.py` (the Agent pane, a
+  `talkpipe.composer.plugins` entry point; imports Qt, so only the
+  Composer loads it), `testing.py` (`ScriptedModel` + `scripted_source`,
   the public offline model, and `ScriptedJudge`, the offline findings
   judge; `_pytest_plugin.py` exposes the model as the
   `scripted_model` fixture through the `pytest11` entry point).
