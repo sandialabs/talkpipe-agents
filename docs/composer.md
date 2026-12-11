@@ -71,9 +71,8 @@ declare no check.
 ## The Agent pane
 
 The pane is a column to the right of the Selected step panel; the View
-and Plugins menus show it again after it is closed. Choose the model at
-the top. Empty fields mean talkpipe's configured defaults, and the choice
-is remembered. Then ask for a workflow ("read the PDFs in a folder and
+and Plugins menus show it again after it is closed. Its top line says
+which model the agent uses and where that comes from. Ask for a workflow ("read the PDFs in a folder and
 summarize each with a model") or for a change to the one on the canvas
 ("only keep the first two items"). When a step is selected, the agent is
 told which one, so "change this to…" works.
@@ -94,6 +93,36 @@ changes nothing. The agent reads the Problems list after each change and
 fixes what it finds before it answers. It never runs the workflow; you
 press Run. Each step it takes shows in the pane as it happens, and a
 message gets up to 30 model calls.
+
+### Agent settings
+
+**Agent settings** at the top of the pane opens the agent's settings.
+**Source** and **Model** work as they do on an `llmPrompt` step. Left
+empty, they follow talkpipe's settings (`default_model_source`,
+`default_model_name`, set in **Edit ▸ Settings**). The empty field shows
+that value with "(from settings)", and a note says where it comes from,
+with a link that opens Edit ▸ Settings. Type a source or model to use
+another one in this pane: the note then says it was chosen here, and
+clearing the field follows your settings again. When nothing is set
+anywhere, the settings open by themselves and say where to set it.
+
+The other fields:
+
+| Field | What it does |
+|---|---|
+| Temperature | The sampling temperature; empty for the model's own |
+| Model parameters | Provider request parameters as JSON, as `llmAgent`'s `model_params`. With Ollama they are its options, e.g. `{"num_ctx": 32768}` for a longer context, or `{"num_predict": 8192}` for longer replies from a model that thinks first |
+| Model calls | Model calls per message (30 by default); one call may make several tool calls |
+| Time | A time budget per message; once it is spent, the agent answers with what it has |
+| Tokens | A soft cap on the input and output tokens of one message |
+| Summarize the start of long conversations | Have the model summarize old messages instead of dropping them |
+| Extra instructions | Added to the agent's instructions, e.g. "Prefer local models" |
+
+Everything is remembered between sessions, and **Restore defaults**
+clears it. A change applies from the next message, and the conversation
+carries on with it. A field that cannot be read (a temperature that is
+not a number, model parameters that are not JSON) is named in red, and
+the message is not sent.
 
 The pane uses `AgentChat` with these tools, so a model that handles tool
 calls well works best. Tests drive it offline with the scripted model,

@@ -48,6 +48,7 @@ def window(app, monkeypatch):
 @pytest.fixture
 def pane(window):
     pane = agent_pane.plugin(window.composer)
+    pane.agent_settings.restore_defaults()  # what an earlier test remembered
     pane.source.setCurrentText("scripted")
     pane.model.setText("any")
     return pane
@@ -179,6 +180,118 @@ def test_the_model_is_remembered(window, pane):
     again = agent_pane.AgentPane(window.composer)
     assert again.model.text() == "remembered-model"
     assert again.source.currentText() == "scripted"
+
+
+@pytest.fixture
+def configured(monkeypatch):
+    """talkpipe's settings name a model, as Edit ▸ Settings would."""
+    from talkpipe.util.config import reset_config
+
+    monkeypatch.setenv("TALKPIPE_default_model_name", "settings-model")
+    monkeypatch.setenv("TALKPIPE_default_model_source", "ollama")
+    reset_config()
+    yield
+    reset_config()
+
+
+def test_empty_fields_show_and_follow_the_settings(window, configured):
+    pane = agent_pane.AgentPane(window.composer)
+    pane.agent_settings.restore_defaults()
+    settings = pane.agent_settings
+    assert pane.model.placeholderText() == "settings-model  (from settings)"
+    assert pane.source.lineEdit().placeholderText() == "ollama  (from settings)"
+    assert "from your settings" in settings.note.text()
+    assert "Edit ▸ Settings" in settings.note.text()
+    assert pane.model_label.text() == "settings-model via ollama (from settings)"
+    options = settings.options()
+    assert (options["source"], options["model"]) == (None, None)
+    # chosen here: said so, remembered, and the settings are one clear away
+    pane.model.setText("my-model")
+    assert "chosen for this pane and remembered" in settings.note.text()
+    assert pane.model_label.text() == "my-model via ollama (chosen here)"
+    again = agent_pane.AgentPane(window.composer)
+    assert again.model.text() == "my-model"
+
+
+def test_unset_settings_say_where_to_set_them(window, monkeypatch):
+    from talkpipe.util.config import reset_config
+
+    monkeypatch.delenv("TALKPIPE_default_model_name", raising=False)
+    monkeypatch.delenv("TALKPIPE_default_model_source", raising=False)
+    monkeypatch.setattr(agent_pane, "_configured", lambda key: "")
+    reset_config()
+    pane = agent_pane.AgentPane(window.composer)
+    pane.agent_settings.restore_defaults()
+    assert pane.model.placeholderText() == "not set"
+    assert "(default_model_name)" in pane.agent_settings.note.text()
+    assert pane.model_label.text() == "No model set: open Agent settings"
+
+
+def test_the_settings_link_opens_the_composer_settings(window, pane, monkeypatch):
+    opened = []
+    pane.agent_settings._open_settings = lambda: opened.append(True)
+    pane.agent_settings.note.linkActivated.emit("settings")
+    assert opened == [True]
+
+
+def test_the_parameters_reach_the_agent_and_are_remembered(
+    window, pane, scripted_model
+):
+    settings = pane.agent_settings
+    settings.temperature.setText("0.3")
+    settings.model_params.setText('{"num_ctx": 8192}')
+    settings.max_turns.setValue(12)
+    settings.max_seconds.setValue(90)
+    settings.max_total_tokens.setValue(50_000)
+    settings.summarizing.setChecked(True)
+    settings.instructions.setPlainText("Prefer short pipelines.")
+    options = settings.options()
+    assert options == {
+        "source": "scripted",
+        "model": "any",
+        "temperature": 0.3,
+        "model_params": {"num_ctx": 8192},
+        "max_turns": 12,
+        "max_seconds": 90.0,
+        "max_total_tokens": 50_000,
+        "summarizing": True,
+        "instructions": "Prefer short pipelines.",
+    }
+    chat = pane.make_chat()
+    assert chat.max_turns == 12
+    assert chat.max_seconds == 90.0
+    assert "Prefer short pipelines." in str(chat.agent.system_prompt)
+    again = agent_pane.AgentPane(window.composer)
+    assert again.agent_settings.options() == options
+    settings.restore_defaults()
+    assert settings.options()["max_turns"] == agent_pane.MAX_TURNS
+
+
+def test_a_bad_entry_is_named_and_nothing_is_sent(pane, scripted_model):
+    pane.agent_settings.model_params.setText("{not json")
+    pane.send("Hello")
+    role, text = pane.transcript[-1]
+    assert role == "error"
+    assert "model_params" in text
+    assert pane.agent_settings.error.isVisibleTo(pane.agent_settings)
+    pane.agent_settings.model_params.clear()
+    pane.agent_settings.temperature.setText("warm")
+    with pytest.raises(ValueError, match="Temperature must be a number"):
+        pane.agent_settings.options()
+
+
+def test_changed_settings_carry_the_conversation_on(window, pane, scripted_model):
+    scripted_model.say("First answer.").say("Second answer.")
+    pane.send("One")
+    wait(pane)
+    first = pane.chat
+    pane.agent_settings.temperature.setText("0.1")
+    pane.send("Two")
+    wait(pane)
+    assert pane.chat is not first
+    assert pane.transcript[-1] == ("agent", "Second answer.")
+    # the second model call saw the first exchange
+    assert scripted_model.calls == [1, 3]
 
 
 @pytest.mark.filterwarnings("ignore::talkpipe_agents.testing.ScriptedToolErrorWarning")

@@ -25,8 +25,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   workflow, looks up the installed components and edits the canvas
   through the Composer's plugin API, so every change is checked, drawn
   and undoable, and it fixes the problems the Composer reports before it
-  answers. It never runs the workflow. The model is chosen in the pane
-  (empty fields mean the configured defaults) and remembered.
+  answers. It never runs the workflow. Its Agent settings work like an
+  `llmPrompt` step's form: an empty source or model follows Edit ▸
+  Settings, which the field and a note show (with a link there), and
+  one typed in is the pane's own. Temperature, model parameters, model
+  calls, time and token budgets, summarizing and extra instructions can
+  be set too. All of it is remembered, and a change carries the
+  conversation on.
 - A `composer` extra, which installs talkpipe 1.5 with its Composer. On
   older talkpipe releases the declarations do nothing and the segments
   work as before.

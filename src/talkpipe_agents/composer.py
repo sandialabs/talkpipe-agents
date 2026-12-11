@@ -28,13 +28,19 @@ from typing import Any, TypeVar, cast
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, Signal
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QSpinBox,
     QTextBrowser,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -45,6 +51,7 @@ from talkpipe.util.constants import TALKPIPE_MODEL_NAME, TALKPIPE_SOURCE
 
 from .chat import AgentChat
 from .models import agent_model_sources
+from .models import model_params as parse_model_params
 
 _T = TypeVar("_T")
 
@@ -56,6 +63,13 @@ MAX_TURNS = 30
 MAX_LISTED = 60
 #: How much of the Output tab ``get_output`` returns, from the end.
 MAX_OUTPUT = 4000
+
+#: What the chat shows before the first message.
+INTRO = (
+    '*Ask for a workflow ("read the PDFs in a folder and summarize each") '
+    "or for a change to the one on the canvas. Every change the agent makes "
+    "can be undone.*"
+)
 
 SYSTEM_PROMPT = """You help the user build and change a talkpipe workflow in the ChatterLang Composer. A workflow is a ChatterLang script, drawn as steps (sources and segments) linked on a canvas; the user sees every change you make at once and can undo it.
 
@@ -423,8 +437,253 @@ class _Input(QPlainTextEdit):
         super().keyPressEvent(event)
 
 
+def _configured(key: str) -> str:
+    """What talkpipe's configuration (Edit ▸ Settings) gives ``key``, or ""."""
+    value = get_config().get(key)
+    return "" if value is None else str(value).strip()
+
+
+class AgentSettings(QWidget):
+    """The agent's model and limits, shown above the chat when asked for.
+
+    ``model`` and ``source`` are as on an ``llmPrompt`` step: left empty they
+    follow talkpipe's settings (Edit ▸ Settings), which the empty field
+    shows; typed in, they are this pane's own. Everything is remembered
+    between sessions.
+    """
+
+    #: Something changed: the next message uses it.
+    changed = Signal()
+
+    def __init__(
+        self,
+        store: QSettings,
+        open_settings: Callable[[], None] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.store = store
+        self._open_settings = open_settings
+
+        self.source = QComboBox()
+        self.source.setEditable(True)
+        self.source.addItems(["", *agent_model_sources()])
+        self.model = QLineEdit()
+        self.note = QLabel()
+        self.note.setObjectName("muted")
+        self.note.setWordWrap(True)
+        self.note.linkActivated.connect(lambda _link: self.open_settings())
+        self.temperature = QLineEdit()
+        self.temperature.setPlaceholderText("the model's default")
+        self.temperature.setToolTip(
+            "Sampling temperature, e.g. 0.2; empty for the model's own"
+        )
+        self.model_params = QLineEdit()
+        self.model_params.setPlaceholderText('none, e.g. {"num_ctx": 32768}')
+        self.model_params.setToolTip(
+            "Provider request parameters as a JSON object, as llmAgent's "
+            "model_params (Ollama takes them as options: num_ctx, num_predict, ...)"
+        )
+        self.max_turns = QSpinBox()
+        self.max_turns.setRange(1, 500)
+        self.max_turns.setToolTip(
+            "Model calls per message; a call may hold several tool calls"
+        )
+        self.max_seconds = QSpinBox()
+        self.max_seconds.setRange(0, 24 * 3600)
+        self.max_seconds.setSingleStep(30)
+        self.max_seconds.setSuffix(" s")
+        self.max_seconds.setSpecialValueText("no limit")
+        self.max_seconds.setToolTip(
+            "Time per message; once spent, the agent is told to answer with what it has"
+        )
+        self.max_total_tokens = QSpinBox()
+        self.max_total_tokens.setRange(0, 100_000_000)
+        self.max_total_tokens.setSingleStep(10_000)
+        self.max_total_tokens.setSpecialValueText("no limit")
+        self.max_total_tokens.setToolTip(
+            "Soft cap on input and output tokens per message"
+        )
+        self.summarizing = QCheckBox("Summarize the start of long conversations")
+        self.summarizing.setToolTip(
+            "Have the model summarize old messages instead of dropping them"
+        )
+        self.instructions = QPlainTextEdit()
+        self.instructions.setPlaceholderText(
+            'Extra instructions for the agent, e.g. "Prefer local models."'
+        )
+        self.instructions.setMaximumHeight(60)
+        self.error = QLabel()
+        self.error.setWordWrap(True)
+        self.error.setStyleSheet("color: #b00020")
+        self.error.hide()
+        restore = QPushButton("Restore defaults")
+        restore.setToolTip("Follow the settings for the model and use the usual limits")
+        restore.clicked.connect(self.restore_defaults)
+
+        # the note between two forms: a form lays out a wrapped label badly
+        model_form = QFormLayout()
+        model_form.addRow("Source", self.source)
+        model_form.addRow("Model", self.model)
+        form = QFormLayout()
+        form.addRow("Temperature", self.temperature)
+        form.addRow("Model parameters", self.model_params)
+        form.addRow("Model calls", self.max_turns)
+        form.addRow("Time", self.max_seconds)
+        form.addRow("Tokens", self.max_total_tokens)
+        form.addRow(self.summarizing)
+        form.addRow(self.instructions)
+        form.addRow(self.error)
+        form.addRow(restore)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addLayout(model_form)
+        column.addWidget(self.note)
+        column.addLayout(form)
+
+        self._load()
+        self.refresh()
+        for line in (self.model, self.temperature, self.model_params):
+            line.textChanged.connect(self._save)
+        self.source.currentTextChanged.connect(self._save)
+        for box in (self.max_turns, self.max_seconds, self.max_total_tokens):
+            box.valueChanged.connect(self._save)
+        self.summarizing.toggled.connect(self._save)
+        self.instructions.textChanged.connect(self._save)
+
+    # -- remembering -------------------------------------------------------
+
+    def _value(self, key: str, default: Any = "") -> Any:
+        return self.store.value(key, default)
+
+    def _load(self) -> None:
+        self.source.setCurrentText(str(self._value("source")))
+        self.model.setText(str(self._value("model")))
+        self.temperature.setText(str(self._value("temperature")))
+        self.model_params.setText(str(self._value("model_params")))
+        self.max_turns.setValue(int(self._value("max_turns", MAX_TURNS)))
+        self.max_seconds.setValue(int(self._value("max_seconds", 0)))
+        self.max_total_tokens.setValue(int(self._value("max_total_tokens", 0)))
+        self.summarizing.setChecked(str(self._value("summarizing", "false")) == "true")
+        self.instructions.setPlainText(str(self._value("instructions")))
+
+    def _save(self) -> None:
+        store = self.store
+        store.setValue("source", self.source.currentText().strip())
+        store.setValue("model", self.model.text().strip())
+        store.setValue("temperature", self.temperature.text().strip())
+        store.setValue("model_params", self.model_params.text().strip())
+        store.setValue("max_turns", self.max_turns.value())
+        store.setValue("max_seconds", self.max_seconds.value())
+        store.setValue("max_total_tokens", self.max_total_tokens.value())
+        store.setValue(
+            "summarizing", "true" if self.summarizing.isChecked() else "false"
+        )
+        store.setValue("instructions", self.instructions.toPlainText().strip())
+        self.refresh()
+        self.changed.emit()
+
+    def restore_defaults(self) -> None:
+        for line in (self.model, self.temperature, self.model_params):
+            line.clear()
+        self.source.setCurrentText("")
+        self.max_turns.setValue(MAX_TURNS)
+        self.max_seconds.setValue(0)
+        self.max_total_tokens.setValue(0)
+        self.summarizing.setChecked(False)
+        self.instructions.clear()
+
+    # -- what the settings give --------------------------------------------
+
+    def open_settings(self) -> None:
+        if self._open_settings is not None:
+            self._open_settings()
+
+    def refresh(self) -> None:
+        """Show what talkpipe's settings give an empty model or source: in
+        the field, and in a note saying where it comes from."""
+        settings = (
+            '<a href="settings">Edit ▸ Settings</a>'
+            if self._open_settings is not None
+            else "Edit ▸ Settings"
+        )
+        filled, chosen, unset = [], [], []
+        for name, widget, key in (
+            ("source", self.source.lineEdit(), TALKPIPE_SOURCE),
+            ("model", self.model, TALKPIPE_MODEL_NAME),
+        ):
+            value = _configured(key)
+            if widget is not None:
+                widget.setPlaceholderText(
+                    f"{value}  (from settings)" if value else "not set"
+                )
+                widget.setToolTip(
+                    f"Left empty, read from the setting {key}, "
+                    + (f"now {value}." if value else "which is not set.")
+                )
+            if widget.text().strip() if widget is not None else "":
+                chosen.append(name)
+            elif value:
+                filled.append(name)
+            else:
+                unset.append(f"{name} ({key})")
+        parts = []
+        if filled:
+            parts.append(
+                f"{' and '.join(filled).capitalize()} from your settings "
+                f"({settings}): leave empty to follow them, or type your own."
+            )
+        if chosen:
+            parts.append(
+                f"{' and '.join(chosen).capitalize()} chosen for this pane and "
+                "remembered: clear it to follow your settings."
+            )
+        if unset:
+            parts.append(
+                f"{', '.join(unset).capitalize()} not set: set it for every "
+                f"workflow in {settings}, or type it here."
+            )
+        self.note.setText("<br>".join(parts))
+
+    def summary(self) -> str:
+        """One line on the model in use and where it comes from."""
+        source = self.source.currentText().strip() or _configured(TALKPIPE_SOURCE)
+        model = self.model.text().strip() or _configured(TALKPIPE_MODEL_NAME)
+        if not (source and model):
+            return "No model set: open Agent settings"
+        own = self.source.currentText().strip() or self.model.text().strip()
+        return f"{model} via {source} ({'chosen here' if own else 'from settings'})"
+
+    def options(self) -> dict[str, Any]:
+        """The ``AgentChat`` arguments the fields give. Raises
+        ``ValueError`` naming the field for one that cannot be read."""
+        self.error.hide()
+        try:
+            temperature = self.temperature.text().strip()
+            params = self.model_params.text().strip()
+            options = {
+                "source": self.source.currentText().strip() or None,
+                "model": self.model.text().strip() or None,
+                "temperature": float(temperature) if temperature else None,
+                "model_params": parse_model_params(params) if params else None,
+                "max_turns": self.max_turns.value(),
+                "max_seconds": float(self.max_seconds.value()) or None,
+                "max_total_tokens": self.max_total_tokens.value() or None,
+                "summarizing": self.summarizing.isChecked(),
+                "instructions": self.instructions.toPlainText().strip(),
+            }
+        except ValueError as e:
+            text = str(e)
+            if "float" in text:
+                text = f"Temperature must be a number, not {temperature!r}."
+            self.error.setText(text)
+            self.error.show()
+            raise ValueError(text) from None
+        return options
+
+
 class AgentPane(QWidget):
-    """The chat: the model to use, the conversation, and the message box."""
+    """The chat: the model it uses, the conversation, and the message box."""
 
     _answered = Signal(int, str)
     _failed = Signal(int, str)
@@ -434,44 +693,52 @@ class AgentPane(QWidget):
         super().__init__(parent)
         self.composer = composer
         self.on_ui = _OnUi(self)
-        self.settings = QSettings(
+        store = QSettings(
             QSettings.Format.IniFormat,
             QSettings.Scope.UserScope,
             "talkpipe-agents",
             "composer",
         )
+        # the Composer's own settings window, when it can be opened from here
+        window = getattr(composer, "window", None)
+        opener = getattr(window, "settings_dialog", None)
+        self.agent_settings = AgentSettings(store, opener if callable(opener) else None)
+        self.source = self.agent_settings.source
+        self.model = self.agent_settings.model
+        # scrolls rather than squeezing the chat in a short window
+        self.settings_area = QScrollArea()
+        self.settings_area.setWidget(self.agent_settings)
+        self.settings_area.setWidgetResizable(True)
+        self.settings_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.settings_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
         self.chat: AgentChat | None = None
+        #: The options the current chat was made with.
+        self._chat_options: dict[str, Any] = {}
         #: Each conversation's number: a late answer to an earlier one is dropped.
         self.conversation = 0
         self.busy = False
         #: (role, text): role is "user", "agent", "step" or "error".
         self.transcript: list[tuple[str, str]] = []
 
-        config = get_config()
-        self.source = QComboBox()
-        self.source.setEditable(True)
-        self.source.addItems(["", *agent_model_sources()])
-        edit = self.source.lineEdit()
-        if edit is not None:
-            edit.setPlaceholderText(str(config.get(TALKPIPE_SOURCE) or "source"))
-        self.source.setCurrentText(str(self.settings.value("source", "")))
-        self.source.setToolTip(
-            "The agent's model source; empty for talkpipe's configured default"
+        self.model_label = QLabel()
+        self.model_label.setObjectName("muted")
+        self.model_label.setWordWrap(True)
+        self.settings_button = QToolButton()
+        self.settings_button.setText("Agent settings")
+        self.settings_button.setCheckable(True)
+        self.settings_button.setToolTip(
+            "The model, its parameters and the agent's limits"
         )
-        self.model = QLineEdit(str(self.settings.value("model", "")))
-        self.model.setPlaceholderText(str(config.get(TALKPIPE_MODEL_NAME) or "model"))
-        self.model.setToolTip(
-            "The agent's model; empty for talkpipe's configured default"
-        )
-        self.source.currentTextChanged.connect(self._model_changed)
-        self.model.textChanged.connect(self._model_changed)
+        self.settings_button.toggled.connect(self.settings_area.setVisible)
+        self.agent_settings.changed.connect(self._show_model)
+        # a setting changed in Edit ▸ Settings is one an empty field follows
+        composer.changed.connect(self.agent_settings.refresh)
+        composer.changed.connect(self._show_model)
 
         self.view = QTextBrowser()
         self.view.setOpenExternalLinks(True)
-        self.view.setPlaceholderText(
-            "Ask for a workflow,\nor for a change to this one.\n\n"
-            "Every change can be undone."
-        )
         self.input = _Input()
         self.input.setPlaceholderText("Message (Enter sends, Shift+Enter: new line)")
         self.input.setMaximumHeight(90)
@@ -483,30 +750,35 @@ class AgentPane(QWidget):
         self.new_button.clicked.connect(self.new_chat)
         self.status = QLabel()
 
-        models = QHBoxLayout()
-        models.addWidget(self.source, 1)
-        models.addWidget(self.model, 2)
+        header = QHBoxLayout()
+        header.addWidget(self.model_label, 1)
+        header.addWidget(self.settings_button)
         buttons = QHBoxLayout()
         buttons.addWidget(self.status, 1)
         buttons.addWidget(self.new_button)
         buttons.addWidget(self.send_button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
-        layout.addLayout(models)
-        layout.addWidget(self.view, 1)
+        layout.addLayout(header)
+        layout.addWidget(self.settings_area, 3)
+        layout.addWidget(self.view, 2)
         layout.addWidget(self.input)
         layout.addLayout(buttons)
 
         self._answered.connect(self._on_answer)
         self._failed.connect(self._on_failure)
         self._progress.connect(self._on_progress)
+        self._show_model()
+        # nothing to talk to yet: show where to choose a model
+        no_model = self.agent_settings.summary().startswith("No model")
+        self.settings_area.setVisible(no_model)
+        self.settings_button.setChecked(no_model)
+        self._render()
+
+    def _show_model(self) -> None:
+        self.model_label.setText(self.agent_settings.summary())
 
     # -- the conversation --------------------------------------------------
-
-    def _model_changed(self) -> None:
-        self.settings.setValue("source", self.source.currentText().strip())
-        self.settings.setValue("model", self.model.text().strip())
-        self.chat = None  # the next message starts a chat with this model
 
     def new_chat(self) -> None:
         """Forget the conversation; an answer still on its way is dropped."""
@@ -516,8 +788,11 @@ class AgentPane(QWidget):
         self._set_busy(False)
         self._render()
 
-    def make_chat(self) -> AgentChat:
+    def make_chat(self, options: dict[str, Any] | None = None) -> AgentChat:
         """A conversation with the chosen model and the workflow tools."""
+        options = dict(
+            options if options is not None else self.agent_settings.options()
+        )
         conversation = self.conversation
 
         def on_ui(function: Callable[[], str]) -> str:
@@ -526,14 +801,29 @@ class AgentPane(QWidget):
                 raise RuntimeError("this conversation was ended")
             return self.on_ui(function)
 
+        instructions = options.pop("instructions", "")
+        prompt = system_prompt()
+        if instructions:
+            prompt += f"\n\nThe user's own instructions:\n{instructions}"
         return AgentChat(
-            source=self.source.currentText().strip() or None,
-            model=self.model.text().strip() or None,
-            system_prompt=system_prompt(),
+            system_prompt=prompt,
             tools=workflow_tools(self.composer, on_ui),
-            max_turns=MAX_TURNS,
             progress=lambda line: self._progress.emit(conversation, line),
+            **options,
         )
+
+    def _chat_for_next_message(self) -> AgentChat:
+        """The chat to send to: the current one, or, when the settings
+        changed since it was made, a new one that carries on the
+        conversation with the new settings."""
+        options = self.agent_settings.options()
+        if self.chat is not None and options == self._chat_options:
+            return self.chat
+        chat = self.make_chat(options)
+        if self.chat is not None:
+            chat.agent.messages.extend(self.chat.messages)
+        self.chat, self._chat_options = chat, options
+        return chat
 
     def send(self, text: str | None = None) -> None:
         """Send ``text`` (or what is in the message box) to the agent. The
@@ -550,15 +840,14 @@ class AgentPane(QWidget):
             name = self.composer.step(selected)["name"]
             message = f"(The selected step is {selected}, {name}.)\n\n{message}"
         try:
-            if self.chat is None:
-                self.chat = self.make_chat()
+            chat = self._chat_for_next_message()
         except Exception as e:  # no model configured, a missing extra, ...
             self.transcript.append(("error", f"{type(e).__name__}: {e}"))
             self._render()
             return
         self._set_busy(True)
         self._render()
-        chat, conversation = self.chat, self.conversation
+        conversation = self.conversation
 
         def work() -> None:
             try:
@@ -603,7 +892,7 @@ class AgentPane(QWidget):
                 parts.append(f"*{text}*")
             else:
                 parts.append(f"**Error:** {text}")
-        self.view.setMarkdown("\n\n".join(parts))
+        self.view.setMarkdown("\n\n".join(parts) or INTRO)
         bar = self.view.verticalScrollBar()
         bar.setValue(bar.maximum())
 
@@ -622,4 +911,4 @@ def plugin(composer: Composer) -> AgentPane:
     return pane
 
 
-__all__ = ["AgentPane", "plugin", "system_prompt", "workflow_tools"]
+__all__ = ["AgentPane", "AgentSettings", "plugin", "system_prompt", "workflow_tools"]
