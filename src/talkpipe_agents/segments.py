@@ -54,6 +54,12 @@ from talkpipe.chatterlang.registry import register_segment
 from talkpipe.pipe.core import AbstractSegment
 from talkpipe.util.data_manipulation import assign_property, extract_property
 
+from .declared import (
+    MODEL_CONFIGURED,
+    SOURCE_CONFIGURED,
+    check_agent_model,
+    declare_check,
+)
 from .findings import (
     DEFAULT_MAX_KEPT,
     FINDINGS_PROTOCOL,
@@ -75,6 +81,7 @@ logger = logging.getLogger(__name__)
 
 
 @register_segment("llmAgent")
+@declare_check(check_agent_model, depends_on=("model", "source", "model_params"))
 class LLMAgent(AbstractSegment):
     """Run each item through a tool-using agent and yield its answer.
 
@@ -89,12 +96,14 @@ class LLMAgent(AbstractSegment):
         model: Annotated[
             str | None,
             "The model name, as in llmPrompt (falls back to the configured default)",
+            MODEL_CONFIGURED,
         ] = None,
         source: Annotated[
             str | None,
             "The model source: ollama, openai (= openai_responses), openai_chat, "
             "anthropic, litellm, or one added with register_agent_model (falls "
             "back to the configured default)",
+            SOURCE_CONFIGURED,
         ] = None,
         system_prompt: Annotated[
             str, "The agent's system prompt"
@@ -256,6 +265,36 @@ class LLMAgent(AbstractSegment):
                 f"llmAgent: first_tool={first_tool!r} needs the findings loop: "
                 "set judge=True or findings=True"
             )
+
+    @classmethod
+    def io_signature(cls, params: Any) -> Any:
+        """What talkpipe's tools are told the step takes and emits (talkpipe
+        1.5 and later): the prompt is the item or its ``field``, turned into
+        text; the answer is emitted, or set as ``set_as``. With the findings
+        loop, ``question_field`` is read too and ``findings_as`` set."""
+        from talkpipe.pipe.signature import (
+            IO,
+            STR,
+            UNKNOWN,
+            Assigns,
+            With,
+            field_io,
+            need,
+        )
+
+        signature = field_io(params, STR, STR, converts=True)
+        if not (params["judge"] or params["findings"]):
+            return signature
+        requires = list(signature.requires)
+        if params["question_field"]:
+            requires.append(need(params, "question_field", STR, converts=True))
+        emits = signature.emits
+        target = params["findings_as"]
+        if target:
+            requires.append(Assigns(target, "findings_as"))
+            if params["set_as"]:  # otherwise the answer replaces the item
+                emits = With(emits, target, UNKNOWN)
+        return IO(tuple(requires), emits)
 
     def _find_first_tool(self, name: str) -> tuple[Any, Callable[..., Any], str]:
         """The tool named *name* among this agent's tools (resolved and

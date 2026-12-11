@@ -5,6 +5,25 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- Declared types for talkpipe 1.5's tools. `llmAgent` takes text (the
+  item or its `field`) and emits the answer or sets it as `set_as`, with
+  `question_field` and `findings_as` declared when the findings loop is
+  on; `judgeFindings` declares the fields it reads (each may be missing)
+  and the judgements it sets; `scriptTool` and `findingTool` pass items
+  through. The ChatterLang compiler now reports, for instance, `set_as`
+  on a plain string, and the Composer marks where each step fits.
+- `model` and `source` of `llmAgent` and `judgeFindings` are marked as
+  read from the configuration, so the Composer shows the configured
+  model in the empty field.
+- A check for `llmAgent` and `judgeFindings`: the Composer's test mark
+  (or `talkpipe.catalog.check_step`) builds the step's model and has it
+  answer one short prompt, and says what is wrong when it cannot.
+- A `composer` extra, which installs talkpipe 1.5 with its Composer. On
+  older talkpipe releases the declarations do nothing and the segments
+  work as before.
+
 ## 0.4.0 (2026-11-05)
 
 ### Added

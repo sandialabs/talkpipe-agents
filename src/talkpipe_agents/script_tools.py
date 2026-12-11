@@ -109,6 +109,13 @@ class ScriptTool(AbstractSegment):
             )
         )
 
+    @classmethod
+    def io_signature(cls, params: Any) -> Any:
+        """A pass-through, for talkpipe's tools (talkpipe 1.5 and later)."""
+        from talkpipe.pipe.signature import same
+
+        return same()
+
     def transform(self, input_iter: Iterable) -> Iterator:
         yield from input_iter
 
@@ -178,6 +185,13 @@ class FindingTool(AbstractSegment):
                 min_score=min_score,
             )
         )
+
+    @classmethod
+    def io_signature(cls, params: Any) -> Any:
+        """A pass-through, for talkpipe's tools (talkpipe 1.5 and later)."""
+        from talkpipe.pipe.signature import same
+
+        return same()
 
     def transform(self, input_iter: Iterable) -> Iterator:
         yield from input_iter

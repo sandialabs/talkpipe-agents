@@ -17,13 +17,19 @@ import re
 import threading
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
 from strands import Agent
 from talkpipe.chatterlang.registry import register_segment
 from talkpipe.pipe.core import AbstractSegment
 from talkpipe.util.data_manipulation import assign_property, extract_property
 
+from ..declared import (
+    MODEL_CONFIGURED,
+    SOURCE_CONFIGURED,
+    check_agent_model,
+    declare_check,
+)
 from ..models import build_agent_model
 from ..models import model_params as parse_model_params
 from ..support import strip_think
@@ -309,7 +315,17 @@ class _JudgeModelError(ValueError):
     call, this is raised: every judgement would fail the same way."""
 
 
+class JudgementRecord(TypedDict):
+    """One judgement as the ``judgeFindings`` segment sets it."""
+
+    finding: Any
+    keep: bool
+    reason: str
+    score: int | None
+
+
 @register_segment("judgeFindings")
+@declare_check(check_agent_model, depends_on=("model", "source", "model_params"))
 class FindingsJudge(AbstractSegment):
     """Have a model judge findings against a question, in one call.
 
@@ -358,11 +374,14 @@ class FindingsJudge(AbstractSegment):
             bool, "Set only the kept findings, as Finding objects"
         ] = False,
         model: Annotated[
-            str | None, "The judging model (falls back to the configured default)"
+            str | None,
+            "The judging model (falls back to the configured default)",
+            MODEL_CONFIGURED,
         ] = None,
         source: Annotated[
             str | None,
             "The judging model's source, as for llmAgent (falls back to the configured default)",
+            SOURCE_CONFIGURED,
         ] = None,
         temperature: Annotated[float | None, "The sampling temperature"] = None,
         model_params: Annotated[
@@ -413,6 +432,43 @@ class FindingsJudge(AbstractSegment):
         # A judgement at a time: Strands runs one turn's tool calls in
         # threads, and a prompt adapter holds the message it is sending.
         self._lock = threading.Lock()
+
+    @classmethod
+    def io_signature(cls, params: Any) -> Any:
+        """What talkpipe's tools are told the step takes and emits (talkpipe
+        1.5 and later): it reads the findings, the question and the optional
+        fields, each of which may be missing, and sets the judgements (or
+        the kept findings) as ``set_as``."""
+        from dataclasses import replace
+
+        from talkpipe.pipe.signature import (
+            INPUT,
+            IO,
+            STR,
+            UNKNOWN,
+            Assigns,
+            ListOf,
+            With,
+            as_type,
+            need,
+        )
+
+        reads = [
+            need(params, "findings_field", ListOf(UNKNOWN)),
+            need(params, "question_field", STR, converts=True),
+            need(params, "looking_for_field", STR, converts=True),
+            need(params, "known_field", ListOf(UNKNOWN)),
+            need(params, "seen_field", ListOf(UNKNOWN)),
+        ]
+        target = params["set_as"]
+        judged = UNKNOWN if params["drop_ignored"] else as_type(JudgementRecord)
+        return IO(
+            (
+                *(replace(r, lenient=True) for r in reads if r.path),
+                Assigns(target, "set_as"),
+            ),
+            With(INPUT, target, ListOf(judged)),
+        )
 
     def generate(self, prompt: str) -> str:
         """The judge's reply text for *prompt*."""
