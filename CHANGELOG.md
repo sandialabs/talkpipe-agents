@@ -45,9 +45,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tools) and of building pipelines in the Agent pane, with sample notes.
   `docs/examples/check_examples.py` runs them against a live model
   and checks every answer.
-- A `composer` extra, which installs talkpipe 1.5 with its Composer. On
-  older talkpipe releases the declarations do nothing and the segments
-  work as before.
+- A `composer` extra, which installs talkpipe's Composer.
+
+### Changed
+
+- talkpipe 1.5 is now required (`talkpipe>=1.5.0a5`, a pre-release until
+  1.5.0 is out); earlier releases are no longer supported.
 
 ### Fixed
 

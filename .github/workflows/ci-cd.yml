@@ -53,9 +53,8 @@ jobs:
         python -m venv .venv
         echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
         .venv/bin/python -m pip install --upgrade pip
-        # The composer extra brings talkpipe 1.5, whose declared types,
-        # checks and Composer the tests cover; the package job proves the
-        # plain install still works with the latest full talkpipe release.
+        # The composer extra brings the Composer, whose Agent pane the
+        # tests cover; the package job proves the plain install works.
         .venv/bin/pip install -e ".[dev,composer]"
 
     - name: Run tests with coverage

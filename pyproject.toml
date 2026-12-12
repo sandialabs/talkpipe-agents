@@ -30,7 +30,9 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "talkpipe>=1.1.0",  # resolve_source_and_model
+    # declared types, configured parameters and checks. A pre-release while
+    # 1.5 is one; becomes >=1.5.0 when that is out.
+    "talkpipe>=1.5.0a5",
     "strands-agents[ollama]>=1.50",
     "pyjwt>=2.15.0",
     "urllib3>=2.8.0",
@@ -79,9 +81,9 @@ openai = ["strands-agents[openai]"]
 anthropic = ["strands-agents[anthropic]"]
 litellm = ["strands-agents[litellm]"]
 # The Agent pane of talkpipe's ChatterLang Composer, and the declared types
-# and checks the Composer reads from the segments (both need talkpipe 1.5).
-# Without it the segments work as before on any talkpipe from 1.1.
-composer = ["talkpipe[composer]>=1.5.0a4"]
+# and checks the Composer reads from the segments. It adds the Composer
+# itself (PySide6) to the talkpipe this package already requires.
+composer = ["talkpipe[composer]>=1.5.0a5"]
 
 [project.urls]
 Homepage = "https://github.com/sandialabs/talkpipe-agents"

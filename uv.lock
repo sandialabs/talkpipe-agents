@@ -4532,7 +4532,7 @@ openai = [
 
 [[package]]
 name = "talkpipe"
-version = "1.5.0a4"
+version = "1.5.0a5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -4561,9 +4561,9 @@ dependencies = [
     { name = "websockets" },
     { name = "whoosh" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ea/4c/142362c4194f8d6ae962a37f4dbfc0f8c3166f62e1669ba22c63b909b7be/talkpipe-1.5.0a4.tar.gz", hash = "sha256:fee631f2ed8fbe7adc331911d8558a4682d0df1f6be1ac0fe24208fddf42526a", size = 29857719, upload-time = "2026-12-10T14:30:27.94Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/79/3c/a81baeadfd43be23dd0dde59e5340353a7e7916bbe282bba7899bc36ef46/talkpipe-1.5.0a5.tar.gz", hash = "sha256:a28885aeb892dcfddd6776854d7c74638978a2826c47bddbfae3e8c69b5202cd", size = 29860829, upload-time = "2026-12-12T00:45:55.439Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7d/10/4e15819dbab6ac40f3a3d2678d70d9b89641f1339037e82c23b675f01e97/talkpipe-1.5.0a4-py3-none-any.whl", hash = "sha256:bf26afe3de95e2a5315226c1131962d3f796adcb7c743a0f85240b9ac7b39c45", size = 778269, upload-time = "2026-12-10T14:30:26.087Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/3a/95b2e6ad7eb317a15ff75aefd9703c14e3fe4198541b5d74838fbc1e7782/talkpipe-1.5.0a5-py3-none-any.whl", hash = "sha256:f60d7329f4ef7fbadaa0c3578b39ac16dbccf774dcc86ef229df6b8908b64ab9", size = 779227, upload-time = "2026-12-12T00:45:53.578Z" },
 ]
 
 [package.optional-dependencies]
@@ -4644,8 +4644,8 @@ requires-dist = [
     { name = "strands-agents", extras = ["litellm"], marker = "extra == 'litellm'" },
     { name = "strands-agents", extras = ["ollama"], specifier = ">=1.50" },
     { name = "strands-agents", extras = ["openai"], marker = "extra == 'openai'" },
-    { name = "talkpipe", specifier = ">=1.1.0" },
-    { name = "talkpipe", extras = ["composer"], marker = "extra == 'composer'", specifier = ">=1.5.0a4" },
+    { name = "talkpipe", specifier = ">=1.5.0a5" },
+    { name = "talkpipe", extras = ["composer"], marker = "extra == 'composer'", specifier = ">=1.5.0a5" },
     { name = "urllib3", specifier = ">=2.8.0" },
     { name = "virtualenv", specifier = ">=21.14.7" },
 ]

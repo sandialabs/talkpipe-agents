@@ -6,8 +6,8 @@ with it in two ways: its segments tell the Composer what they take, emit
 and need, and it adds an **Agent** pane, a chat that builds and changes
 the workflow on the canvas.
 
-Both need the `composer` extra, which installs talkpipe 1.5 with the
-Composer:
+The package requires talkpipe 1.5; the `composer` extra adds the Composer
+itself:
 
 ```bash
 pip install "talkpipe-agents[composer]"
