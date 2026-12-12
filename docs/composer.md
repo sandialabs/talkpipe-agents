@@ -70,8 +70,10 @@ declare no check.
 
 ## The Agent pane
 
-The pane is a column to the right of the Selected step panel; the View
-and Plugins menus show it again after it is closed. Its top line says
+The pane is a tab beside the Selected step panel, with the Composer's
+Recipes and Export tabs; it does not take the front when the window
+opens, so click its tab to use it. The View and Plugins menus show it
+again after it is closed. Its top line says
 which model the agent uses and where that comes from. Ask for a workflow ("read the PDFs in a folder and
 summarize each with a model") or for a change to the one on the canvas
 ("only keep the first two items"). When a step is selected, the agent is

@@ -205,7 +205,8 @@ pip install "talkpipe-agents[composer]"
 chatterlang_composer
 ```
 
-The Agent pane is the column on the right. Its top line names the model
+The Agent pane is a tab on the right, beside Selected step and Recipes;
+click it to bring it forward. Its top line names the model
 it uses. To pick another, open **Agent settings**; empty fields follow
 Edit ▸ Settings ([details](composer.md#agent-settings)). Type a request in
 the box at the bottom and press Enter. The agent's steps scroll by as it

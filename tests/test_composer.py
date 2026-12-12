@@ -71,12 +71,19 @@ def tools(window):
     }
 
 
-def test_the_plugin_adds_the_agent_pane_in_a_column(window):
+def test_the_plugin_adds_the_agent_pane_as_a_tab_that_is_not_in_front(window):
     pane = agent_pane.plugin(window.composer)
     [dock] = window.composer.panes()
     assert dock.windowTitle() == "Agent"
     assert dock.widget() is pane
-    assert dock.property("area") == "column"
+    # a tab of the Selected step panel's group, where Recipes and Export are
+    step = window.docks["Selected step"]
+    assert dock in window.tabifiedDockWidgets(step)
+    # and the tab that was in front still is
+    window.show()
+    QApplication.processEvents()
+    assert not step.visibleRegion().isEmpty()
+    assert dock.visibleRegion().isEmpty()
 
 
 def test_the_agent_writes_a_workflow(window, pane, scripted_model):

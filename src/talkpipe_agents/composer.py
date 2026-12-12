@@ -3,8 +3,9 @@ and changes the workflow on the canvas.
 
 talkpipe's Composer (``chatterlang_composer``, talkpipe 1.5 and later)
 loads this module through the ``talkpipe.composer.plugins`` entry point;
-install ``talkpipe-agents[composer]`` and it appears as a column to the
-right of the Selected step panel. Each message goes to an
+install ``talkpipe-agents[composer]`` and it appears as a tab
+beside the Selected step panel, with the Composer's own Recipes and
+Export tabs. Each message goes to an
 :class:`~talkpipe_agents.AgentChat` whose tools read the workflow, look
 up components and edit the canvas through the Composer's plugin API
 (:class:`talkpipe.app.composer.api.Composer`), so every change is
@@ -1118,7 +1119,7 @@ class AgentPane(QWidget):
 def plugin(composer: Composer) -> AgentPane:
     """The ``talkpipe.composer.plugins`` entry point: add the Agent pane."""
     pane = AgentPane(composer)
-    composer.add_pane(TITLE, pane, area="column")
+    composer.add_pane(TITLE, pane)  # a tab beside Selected step, not in front
     return pane
 
 
