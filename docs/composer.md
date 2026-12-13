@@ -85,6 +85,22 @@ The agent works with the same Composer the user does:
   receives and emits, its problems) and the Problems list.
 - `find_components`, `describe_component` and `fits_after` look up what
   is installed, so it uses real components and parameters.
+- `list_recipes` and `get_recipe` read the Composer's recipes, the
+  starter workflows of its Recipes tab. Before it builds a kind of
+  workflow for the first time in a chat, the agent looks for a recipe
+  that is close enough to the request and adapts it; when none is, it
+  works the steps out from the components. A recipe that needs a
+  component this install lacks is marked as such.
+- `get_default_models` reads the chat and embedding models set as
+  defaults (Edit ▸ Settings). `list_model_sources` and `list_models`
+  list the providers and the models they offer now. For a step that
+  needs a model, the agent looks at the defaults first and leaves the
+  step's model and source out where one is set, so the workflow follows
+  your settings. Where none is set, it lists the models, picks one, sets
+  it on every step that needs it and tells you which. For a chat model
+  it picks the one the pane itself runs on, which is known to work.
+  Steps that fill and search the same index get the same embedding
+  model.
 - `set_script` and `add_script` write ChatterLang. `add_step`,
   `set_params`, `remove_step`, `link` and `unlink` edit single steps.
 - `check_workflow` builds every step as Run would, without running

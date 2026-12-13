@@ -430,6 +430,118 @@ def test_the_agent_can_list_the_tools_an_agent_step_can_use(window):
     assert "days_between:" in listed
 
 
+def test_the_agent_sees_the_default_models(window, monkeypatch):
+    monkeypatch.setattr(
+        agent_pane,
+        "get_config",
+        lambda: {
+            "default_model_name": "chatty",
+            "default_model_source": "ollama",
+            "default_embedding_model_name": "embeddy",
+        },
+    )
+    said = tools(window)["get_default_models"]()
+    chat, embedding = said.splitlines()
+    assert chat.startswith("Default chat model: chatty (source ollama). Leave model")
+    # half a default is no default: the agent is sent to the list
+    assert embedding.startswith("Default embedding model: not set (only the model")
+    assert 'list_models(kind="embedding")' in embedding
+
+
+def test_without_a_chat_default_the_agent_is_told_its_own_model(window, monkeypatch):
+    monkeypatch.setattr(agent_pane, "get_config", dict)
+    found = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(
+            window.composer, lambda f: f(), chat_model=lambda: ("ollama", "mine")
+        )
+    }
+    chat, embedding = found["get_default_models"]().splitlines()
+    assert "not set" in chat
+    assert "This chat runs on mine (source ollama)" in chat
+    assert "mine" not in embedding
+
+
+def test_the_agent_can_list_the_sources_and_their_models(window, monkeypatch):
+    model_listing = pytest.importorskip("talkpipe.llm.model_listing")
+
+    sources = tools(window)["list_model_sources"]()
+    assert "chat (completion): " in sources
+    assert "ollama" in sources.splitlines()[0]
+    assert "model2vec" in sources.splitlines()[1]
+
+    def listing(source=None, kind=None, fail_on_error=False):
+        if source == "down":
+            raise ConnectionError("no server")
+        models = {
+            "completion": [("ollama", "b-chat"), ("ollama", "a-chat")],
+            "embedding": [("model2vec", "tiny")],
+        }[kind]
+        return [{"source": s, "model": m, "capabilities": None} for s, m in models]
+
+    monkeypatch.setattr(model_listing, "list_models", listing)
+    list_models = tools(window)["list_models"]
+    assert list_models().splitlines() == [
+        'chat (completion) models, source="ollama": a-chat, b-chat',
+        'embedding models, source="model2vec": tiny',
+    ]
+    assert list_models(kind="chat").startswith("chat (completion) models")
+    assert "tiny" not in list_models(kind="completion")
+    assert list_models(source="down") == "Could not list the models: no server"
+
+    # with no chat default, the model the chat runs on is the one to pick
+    monkeypatch.setattr(agent_pane, "get_config", dict)
+    mine = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(
+            window.composer, lambda f: f(), chat_model=lambda: ("ollama", "b-chat")
+        )
+    }["list_models"]
+    assert (
+        mine()
+        .splitlines()[1]
+        .startswith('Of the chat models, pick b-chat (source="ollama")')
+    )
+    assert "pick b-chat" not in mine(kind="embedding")
+    monkeypatch.setattr(
+        agent_pane,
+        "get_config",
+        lambda: {"default_model_name": "a-chat", "default_model_source": "ollama"},
+    )
+    assert "pick b-chat" not in mine()
+
+
+def test_the_agent_can_read_the_composer_recipes(window):
+    from talkpipe.app.composer.builtin.recipes import RECIPES
+
+    found = tools(window)
+    listed = found["list_recipes"]().splitlines()
+    assert len(listed) == len(RECIPES)
+    assert listed[0] == f"{RECIPES[0].name}: {RECIPES[0].summary}"
+    recipe = found["get_recipe"](name=RECIPES[0].name.upper())  # any case
+    assert recipe.endswith(RECIPES[0].script)
+    assert "list_recipes gives the names" in found["get_recipe"](name="nope")
+    assert not window.composer.steps()  # reading a recipe changes nothing
+    assert "call list_recipes" in agent_pane.system_prompt()
+
+
+def test_a_recipe_whose_components_are_missing_says_so(window, monkeypatch):
+    from talkpipe.app.composer.builtin.recipes import Recipe
+
+    recipe = Recipe("Odd", "Uses a step nobody has.", "| noSuchSegment | print")
+    monkeypatch.setattr(agent_pane, "recipes", lambda: [recipe])
+    note = "(Not usable as it is: this install has no noSuchSegment.)"
+    found = tools(window)
+    assert found["list_recipes"]() == f"Odd: Uses a step nobody has. {note}"
+    assert note in found["get_recipe"](name="Odd")
+
+
+def test_the_instructions_send_the_agent_to_the_defaults_first():
+    prompt = agent_pane.system_prompt()
+    assert "call get_default_models" in prompt
+    assert prompt.index("get_default_models") < prompt.index("call list_models")
+
+
 def test_a_test_run_waits_until_the_problems_are_fixed(window, pane, scripted_model):
     run_allowed(pane, "always")
     scripted_model.call(

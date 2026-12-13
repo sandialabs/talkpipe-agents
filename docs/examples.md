@@ -309,6 +309,64 @@ Without `multi_turn=False`, `llmPrompt` keeps one conversation across
 the items, so the last summary would cover all three notes. The agent
 knows this; if a run shows it, ask it to fix it.
 
+### 4. Index the notes, then ask them a question
+
+Two workflows: one that fills a vector database, and one that answers a
+question from it (retrieval-augmented generation). Both need an embedding
+model, and the second a chat model as well. The agent starts from the
+Composer's own recipes (`list_recipes`, `get_recipe`) when one is close
+to the request. Before it adds a step that
+uses a model, the agent looks at your defaults (`get_default_models`). For
+a kind that has one, it leaves the step's model and source out, so the
+workflow follows your settings. For a kind that has none, it lists the
+models your sources offer (`list_models`), picks one, sets it on every
+step that needs it, and tells you which it picked.
+
+From a new workflow, type:
+
+<!-- pane: rag_index -->
+```text
+Build a workflow that reads each .md file in docs/examples/notes and stores it with an embedding of its text in a vector database at /tmp/notes_index, replacing what the database held before. Print each file's name as it is stored.
+```
+
+With a default embedding model configured, the agent builds something
+like:
+
+```
+INPUT FROM echo[data="docs/examples/notes/*.md"]
+| listFiles
+| readtxt
+| llmEmbed[field="content", set_as="vector"]
+| addToLanceDB[path="/tmp/notes_index", table_name="docs", overwrite=True,
+               metadata_field_list="content,source,title"]
+| print[field_list="title"]
+```
+
+Then type:
+
+<!-- pane: rag_ask -->
+```text
+Now replace the workflow with one that answers the question "Who is my dentist and when is my next appointment?" from that database, using the notes it finds there as background for a language model, and prints the answer.
+```
+
+```
+INPUT FROM echo[data="Who is my dentist and when is my next appointment?"]
+| toDict[field_list="_:text"]
+| ragToText[path="/tmp/notes_index", table_name="docs", content_field="text"]
+| print
+```
+
+```
+Your dentist is Dr. Okafor, and your next appointment, a cleaning, is on 2026-04-14 at 09:00 (health.md).
+```
+
+With no defaults configured, the same two requests give the same steps
+with a model and a source set on them, for example
+`llmEmbed[model="nomic-embed-text:latest", source="ollama", ...]`, and the
+same embedding model in both workflows: an index can only be searched
+with the model that filled it. For the chat model it picks the one the
+pane itself runs on.
+
 ### Asking for changes
 
 - **Select a step first** and the agent is told which one, so "change
@@ -333,8 +391,19 @@ the workflow builds without problems and prints what it should.
 
 ```bash
 export TALKPIPE_DEFAULT_MODEL_SOURCE=ollama TALKPIPE_DEFAULT_MODEL_NAME=gpt-oss:120b-cloud
+export TALKPIPE_DEFAULT_EMBEDDING_MODEL_SOURCE=ollama TALKPIPE_DEFAULT_EMBEDDING_MODEL_NAME=nomic-embed-text
 python docs/examples/check_examples.py --repeat 20
+python docs/examples/check_examples.py --only pane --no-defaults --repeat 20
 ```
+
+For the pane it also checks how each workflow chooses its models: left
+out where a default is configured, a model the provider lists where
+none is, and one embedding model for an index and its search.
+`--no-defaults` runs the pane examples as a user with no default models:
+the agent keeps the configured chat model as its own, and the defaults
+are taken away before it starts. A run can then fail on a weak model the
+agent was free to pick; read such a failure for whether the workflow
+itself is right.
 
 It prints a pass count per example, and the failures in full. The pane
 examples need the `composer` extra. The offline test suite checks only

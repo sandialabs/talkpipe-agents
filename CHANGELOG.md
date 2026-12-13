@@ -32,6 +32,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   calls, time and token budgets, summarizing and extra instructions can
   be set too. All of it is remembered, and a change carries the
   conversation on.
+- The Agent pane's agent chooses models by your settings. It reads the
+  default chat and embedding models (`get_default_models`) before it
+  adds a step that needs one, and leaves model and source out where a
+  default is set. Where none is, it lists the providers' models
+  (`list_model_sources`, `list_models`, talkpipe 1.5's model listing),
+  picks one and says which; for a chat model it picks the one the pane
+  runs on. It also reads the Composer's recipes (`list_recipes`,
+  `get_recipe`) and adapts one that is close enough to the request.
 - The Agent pane's agent checks its work. Every edit's reply says whether
   the workflow builds, so it catches what the canvas cannot see, such as
   a `lambda` expression talkpipe refuses (`check_workflow` does the same

@@ -50,7 +50,12 @@ from PySide6.QtWidgets import (
 from strands import tool
 from talkpipe.app.composer.api import Composer, WorkflowError
 from talkpipe.util.config import get_config
-from talkpipe.util.constants import TALKPIPE_MODEL_NAME, TALKPIPE_SOURCE
+from talkpipe.util.constants import (
+    TALKPIPE_EMBEDDING_MODEL_NAME,
+    TALKPIPE_EMBEDDING_MODEL_SOURCE,
+    TALKPIPE_MODEL_NAME,
+    TALKPIPE_SOURCE,
+)
 
 from .chat import AgentChat
 from .models import agent_model_sources
@@ -85,10 +90,12 @@ How to work:
 - Look before you change: call get_workflow to see the steps, their ids, parameters, what each receives and emits, and the problems the Composer found.
 - Use only components that exist. Find them with find_components and read describe_component before using one; never invent a component or a parameter name. fits_after lists the segments that can follow a step.
 - When no component does a small transformation, lambda[expression="..."] applies a Python expression to each item (the item is called item; a dictionary's keys are also variables), e.g. lambda[expression="item.upper()"]. Items from file readers and many other segments are objects, not dictionaries, so item['content'] fails on them: to work on one field, give lambda field= and use item for that field's value, which works for both, e.g. lambda[field="content", expression="len(item.split())", set_as="words"]. To put several fields on one line, use fillTemplate, e.g. fillTemplate[template="{title}: {summary}"], not a lambda that indexes the item. For safety lambda refuses an expression that contains any of these letters anywhere, even inside a name or a string: import, exec, eval, compile, open, file, input, dir, vars, locals, globals, getattr, setattr, super, property, __ . So call a field "name" or "path", never "filename" or "directory". Inside a lambda use single quotes for strings and no f-strings.
+- The Composer has recipes: working starter workflows (reading files, asking a model, filling a search index and answering from it, loops, forks, ...). Before you build a kind of workflow you have not built in this chat, call list_recipes; read the closest one with get_recipe and adapt it to what the user asked, if one is close enough to the request; if none is, work the steps out from the components. A recipe shows which components go together and in what order; still give the user's own values, and choose models as described below.
 - For a new workflow or a large rewrite, write the whole ChatterLang script with set_script (add_script adds pipelines beside what is there). For small changes, edit the steps: add_step, set_params, remove_step, link, unlink.
 - Every edit tool replies with the Composer's problems and with whether the workflow builds (every step created as Run would create it). Fix whatever they report, and do not answer until the last edit says it builds without problems. check_workflow tells you the same at any time.
 - llmPrompt keeps one conversation across all the items it receives unless multi_turn=False, so every answer sees the earlier items. For a separate answer per item (a summary, a label, an extraction) set multi_turn=False.
-- Leave a parameter out to keep its default; model and source parameters fall back to the user's configuration, so leave them out unless the user names a model.
+- Leave a parameter out to keep its default.
+- Models: before you add a step that uses a model (a chat model: llmPrompt, llmAgent, ragToText, ...; an embedding model: llmEmbed, makeVectorDatabase, searchVectorDatabase, ragToText, ...), call get_default_models. For a kind whose default is set, leave that step's model and source parameters out: they fall back to the default. For a kind with no default, call list_models for that kind, pick one model of the right kind from the list, set it and its source on every step that needs that kind, and tell the user which you picked. For a chat model, pick the one get_default_models says this chat runs on when the list shows it: it is known to work, and many listed models are small or slow. Never use a model name that list_models did not show. If the user names a model, use that one. Steps that write and search the same index must use the same embedding model.
 - When you have test_run, use it once the workflow builds, to see whether it prints what the user asked for, and fix it until it does. A workflow that calls a model costs a request per item, so run it when you think it is right, not after every edit. Without test_run, or when the user does not allow the run, the user runs the workflow with the Run button; get_output shows what the last run printed.
 - Answer briefly: say what you changed, or what you would need to know.
 
@@ -152,12 +159,14 @@ def workflow_tools(
     composer: Composer,
     on_ui: Callable[[Callable[[], str]], str],
     permit_run: Callable[[], bool] | None = None,
+    chat_model: Callable[[], tuple[str, str]] | None = None,
 ) -> list[Any]:
     """The tools the agent reads and edits the workflow with. With
     ``permit_run`` (called on the Qt thread; whether the user lets this run
-    happen) the agent may also run the workflow to see what it prints. Each
-    runs its
-    work on the Qt thread through ``on_ui``."""
+    happen) the agent may also run the workflow to see what it prints.
+    ``chat_model`` gives the (source, model) the agent itself runs on, which
+    ``get_default_models`` names when no chat default is set. Each tool
+    that touches the workflow does so on the Qt thread through ``on_ui``."""
 
     def built(said: str) -> str:
         """``said``, whether the workflow builds, and what to do next."""
@@ -450,7 +459,87 @@ def workflow_tools(
         """What the last run of the workflow printed (its end)."""
         return on_ui(lambda: composer.output()[-MAX_OUTPUT:] or "Nothing has run yet.")
 
+    @tool
+    def get_default_models() -> str:
+        """The chat model and the embedding model the user has configured as
+        defaults, each with its source, or that none is set. A step whose
+        model and source parameters are left out uses these."""
+        return default_models(chat_model() if chat_model is not None else None)
+
+    @tool
+    def list_model_sources() -> str:
+        """The sources (providers) that can serve a chat model or an
+        embedding model. Not every one is set up on this machine:
+        list_models shows the models of those that answer."""
+        from talkpipe.llm import config
+
+        return (
+            f"chat (completion): {', '.join(sorted(config.getPromptSources()))}\n"
+            f"embedding: {', '.join(sorted(config.getEmbeddingSources()))}"
+        )
+
+    @tool
+    def list_models(source: str = "", kind: str = "") -> str:
+        """The models that can be used now, by kind and source. Use it to
+        pick a model when get_default_models shows none for a kind.
+
+        Args:
+            source: List only this source's models; empty for every source.
+            kind: "completion" for chat models, "embedding" for embedding
+                models; empty for both.
+        """
+        return available_models(
+            source, kind, chat_model() if chat_model is not None else None
+        )
+
+    def lacking(recipe: Any) -> str:
+        """A note on the components of ``recipe`` that this install lacks."""
+        from talkpipe.app.composer.builtin.recipes import missing_components
+
+        missing = missing_components(
+            recipe, lambda name, kind: composer.component(name, kind) is not None
+        )
+        if not missing:
+            return ""
+        names = ", ".join(name for _, name in missing)
+        return f" (Not usable as it is: this install has no {names}.)"
+
+    @tool
+    def list_recipes() -> str:
+        """The Composer's recipes, one per line as "name: what it does".
+        Each is a working ChatterLang workflow to start from; get_recipe
+        gives its script."""
+        return on_ui(
+            lambda: (
+                "\n".join(f"{r.name}: {r.summary}{lacking(r)}" for r in recipes())
+                or "This Composer has no recipes."
+            )
+        )
+
+    @tool
+    def get_recipe(name: str) -> str:
+        """A recipe's ChatterLang script, to adapt. Nothing changes on the
+        canvas: put your adapted script there with set_script or add_script.
+
+        Args:
+            name: The recipe's name, as list_recipes gives it.
+        """
+        wanted = name.strip().lower()
+
+        def read() -> str:
+            for recipe in recipes():
+                if recipe.name.lower() == wanted:
+                    return f"{recipe.summary}{lacking(recipe)}\n\n{recipe.script}"
+            return f"There is no recipe called {name!r}; list_recipes gives the names."
+
+        return on_ui(read)
+
     tools = [
+        list_recipes,
+        get_recipe,
+        get_default_models,
+        list_model_sources,
+        list_models,
         get_workflow,
         find_components,
         describe_component,
@@ -480,6 +569,93 @@ def workflow_tools(
 
         tools.append(test_run)
     return tools
+
+
+def recipes() -> list[Any]:
+    """The Composer's recipes (each has a name, a summary and a script), or
+    none when this talkpipe has no Recipes tab."""
+    try:
+        from talkpipe.app.composer.builtin.recipes import RECIPES
+    except ImportError:
+        return []
+    return list(RECIPES)
+
+
+def default_models(own: tuple[str, str] | None = None) -> str:
+    """The configured default chat and embedding models, one line each.
+    ``own`` is the (source, model) the agent runs on, named as a chat model
+    known to work when no chat default is set."""
+    lines = []
+    for kind, name_key, source_key in (
+        ("chat", TALKPIPE_MODEL_NAME, TALKPIPE_SOURCE),
+        ("embedding", TALKPIPE_EMBEDDING_MODEL_NAME, TALKPIPE_EMBEDDING_MODEL_SOURCE),
+    ):
+        model, source = _configured(name_key), _configured(source_key)
+        if model and source:
+            lines.append(
+                f"Default {kind} model: {model} (source {source}). Leave model "
+                f"and source out of steps that use a {kind} model."
+            )
+            continue
+        listed = "completion" if kind == "chat" else kind
+        said = (
+            f"Default {kind} model: not set"
+            + (f" (only the model is set: {model})" if model else "")
+            + (f" (only the source is set: {source})" if source else "")
+            + f'. Call list_models(kind="{listed}"), pick one, and set model '
+            f"and source on every step that uses a {kind} model."
+        )
+        if kind == "chat" and own and all(own):
+            said += (
+                f" This chat runs on {own[1]} (source {own[0]}), which works: "
+                "pick it when the list shows it."
+            )
+        lines.append(said)
+    return "\n".join(lines)
+
+
+def available_models(
+    source: str = "", kind: str = "", own: tuple[str, str] | None = None
+) -> str:
+    """The models talkpipe can list, a line per kind and source. ``own`` is
+    the (source, model) the agent runs on: when no chat default is set and
+    the chat models listed include it, a last line says to pick it."""
+    try:
+        from talkpipe.llm.model_listing import KINDS
+        from talkpipe.llm.model_listing import list_models as listing
+    except ImportError:  # talkpipe before 1.5.0a6
+        return (
+            "This talkpipe cannot list models. Ask the user which model and "
+            "source to use."
+        )
+    if kind == "chat":
+        kind = "completion"
+    lines = []
+    for a_kind in [kind] if kind else KINDS:
+        try:
+            # one source: say why it failed. Every source: those that answer
+            found = listing(source or None, a_kind, fail_on_error=bool(source))
+        except Exception as e:  # an unknown source or kind, a server down
+            return f"Could not list the models: {e}"
+        by_source: dict[str, list[str]] = {}
+        for entry in found:
+            by_source.setdefault(entry["source"], []).append(entry["model"])
+        label = "chat (completion)" if a_kind == "completion" else a_kind
+        lines += [
+            f'{label} models, source="{name}": ' + ", ".join(sorted(models))
+            for name, models in sorted(by_source.items())
+        ] or [f"No {label} models could be listed."]
+        if (
+            a_kind == "completion"
+            and own
+            and own[1] in by_source.get(own[0], ())
+            and not (_configured(TALKPIPE_MODEL_NAME) and _configured(TALKPIPE_SOURCE))
+        ):
+            lines.append(
+                f'Of the chat models, pick {own[1]} (source="{own[0]}") unless '
+                "the user asked for another: this chat runs on it, so it works."
+            )
+    return "\n".join(lines)
 
 
 #: The longest a test run may take before it is stopped, in seconds.
@@ -992,7 +1168,15 @@ class AgentPane(QWidget):
             prompt += f"\n\nThe user's own instructions:\n{instructions}"
         return AgentChat(
             system_prompt=prompt,
-            tools=workflow_tools(self.composer, on_ui, self.permit_run),
+            tools=workflow_tools(
+                self.composer,
+                on_ui,
+                self.permit_run,
+                lambda: (
+                    options.get("source") or _configured(TALKPIPE_SOURCE),
+                    options.get("model") or _configured(TALKPIPE_MODEL_NAME),
+                ),
+            ),
             progress=lambda line: self._progress.emit(conversation, line),
             **options,
         )

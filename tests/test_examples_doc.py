@@ -29,7 +29,14 @@ def test_the_page_has_its_examples():
         "script_tool",
         "python_tool",
     }
-    assert set(marked("pane")) == {"words", "words_filter", "questions", "summaries"}
+    assert set(marked("pane")) == {
+        "words",
+        "words_filter",
+        "questions",
+        "summaries",
+        "rag_index",
+        "rag_ask",
+    }
 
 
 @pytest.mark.parametrize("name", sorted(marked("check", "chatterlang")))
