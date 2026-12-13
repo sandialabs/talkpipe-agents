@@ -111,8 +111,8 @@ def test_the_tool_definitions_declare_no_check():
 
 def test_declared_types_hold_when_the_segments_run(monkeypatch, scripted_model):
     """``TALKPIPE_CHECK_SIGNATURES`` makes each component check what it
-    emits against its declaration."""
-    monkeypatch.setenv("TALKPIPE_CHECK_SIGNATURES", "1")
+    emits against its declaration. talkpipe reads it once, at import."""
+    monkeypatch.setattr("talkpipe.pipe.core._check_conformance", True)
     from talkpipe_agents import LLMAgent
 
     scripted_model.say("Paris")
