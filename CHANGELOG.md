@@ -62,6 +62,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `ScriptedJudge` declares the judge's types; its signature named no
+  field, which failed under `TALKPIPE_CHECK_SIGNATURES=1`.
 - A tool call the model server could not parse is retried again with
   newer Ollama servers and Ollama's cloud, whose error is worded
   differently ("the model returned a tool call that could not be

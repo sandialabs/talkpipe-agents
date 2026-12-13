@@ -1,20 +1,45 @@
 ---
 name: Release Checklist
-about: Steps for doing a new release (see RELEASING.md for detail)
+about: Prepare a release (agent) and publish it (person)
 title: Release vX.Y.Z
 labels: ''
 assignees: ''
 
 ---
 
-Assumes the TalkPipe release this depends on is already out and working.
+- **Version:** vX.Y.Z
+- **Kind:** alpha | beta | release candidate | final
+- **Release branch:** main
 
-- [ ] `main` up to date, CI green, working tree clean
-- [ ] `talkpipe>=…` floor in `pyproject.toml` matches what this release needs (`uv lock` if changed)
-- [ ] CHANGELOG: `## Unreleased` → `## X.Y.Z (YYYY-MM-DD)`, fresh empty section above; merged via MR
-- [ ] Build the wheel and install it into a **new** virtual environment; `chatterlang_script` runs an `llmAgent[...]` step against a real model (Ollama or another configured provider)
-- [ ] Anything found: fix via MR, re-test
-- [ ] Tag the merge commit on `main` (`git tag -a vX.Y.Z -m vX.Y.Z`) and push the tag; advance `stable` for a full release
-- [ ] Push `main`, the tag, and `stable` to GitHub
-- [ ] Publish the release on GitHub (pre-release for alphas/betas/rcs); watch `publish-package` finish
-- [ ] Verify: `pip install talkpipe-agents==X.Y.Z` in a fresh venv, `python -c "import talkpipe_agents; print(talkpipe_agents.__version__)"` prints `X.Y.Z`
+An alpha may be tagged on `main` or a feature branch; a beta or a release
+candidate on `main` only; a final release on `main`, with `stable` advanced
+to it. The steps are described in RELEASING.md.
+
+## Preparation (agent)
+
+Assign this issue to the agent. It works through these and reports here. It
+does not tag, push tags, move `stable` or publish.
+
+- [ ] Version, kind and branch agree; the branch is up to date and CI is green
+- [ ] The `talkpipe>=…` floors name a TalkPipe release that is on PyPI and that this release works with
+- [ ] CHANGELOG: `Unreleased` renamed to the version, merge request opened
+- [ ] Unit tests, the signature check, ruff and mypy pass
+- [ ] bandit and safety pass
+- [ ] sdist and wheel build with the release version and pass `twine check`
+        - SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z python -m build
+- [ ] Wheel installs with `[composer]` in a new environment, reports the version, and importing talkpipe registers `llmAgent` and `scriptTool`
+- [ ] In that environment, `chatterlang_script` runs an `llmAgent[...]` step that calls a tool, against a real model
+- [ ] In that environment, every example on docs/examples.md passes with a real model, with default models configured and, for the Agent pane, with none
+        - QT_QPA_PLATFORM=offscreen python docs/examples/check_examples.py --repeat 5
+        - QT_QPA_PLATFORM=offscreen python docs/examples/check_examples.py --only pane --no-defaults --repeat 5
+- [ ] Report posted here, with the publication commands filled in
+
+## Publication (person)
+
+- [ ] Report and merge request reviewed; merge request merged
+- [ ] CI green on the merge commit
+- [ ] Tag created and pushed; `publish-registry` finished
+- [ ] Final release only: `stable` advanced to the tag
+- [ ] Branch, tag (and `stable`) pushed to GitHub; everything passes there
+- [ ] Release created on GitHub (marked as a pre-release unless final); `publish-package` finished
+- [ ] `pip install talkpipe-agents==X.Y.Z` in a fresh environment reports the version
