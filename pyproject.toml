@@ -42,7 +42,9 @@ dependencies = [
     # 2.2.0, which strands-agents (mcp<2.2) does not yet allow.
     "mcp>=1.30.0,!=2.0.*,!=2.1.*",
     "multidict>6.9.1",
-    "dnspython>=2.9.0",
+    "dnspython>=2.9.2",
+    "filelock>=4.3.0",
+    "lxml-html-clean>=0.4.7",
     "opentelemetry-api>=1.45.1",
 ]
 
