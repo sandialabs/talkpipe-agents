@@ -101,6 +101,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and `twine`, and the model check says what a run without a tool call
   means.
 
+## 0.4.1 (2026-12-13)
+
+### Security
+
+- Dependency floors raised to clear the Dependabot advisories against
+  0.4.0, with no change to the package's code: `filelock>=4.3.0`
+  (30 advisories), `lxml-html-clean>=0.4.7` (2) and `dnspython>=2.9.2`
+  (1). `uv.lock` moves to filelock 4.4.0, lxml-html-clean 0.4.7 and
+  dnspython 2.9.2.
+
 ## 0.4.0 (2026-11-05)
 
 ### Added
