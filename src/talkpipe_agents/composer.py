@@ -49,6 +49,8 @@ from PySide6.QtWidgets import (
 )
 from strands import tool
 from talkpipe.app.composer.api import Composer, WorkflowError
+from talkpipe.llm.model_listing import KINDS
+from talkpipe.llm.model_listing import list_models as listing
 from talkpipe.util.config import get_config
 from talkpipe.util.constants import (
     TALKPIPE_EMBEDDING_MODEL_NAME,
@@ -620,14 +622,6 @@ def available_models(
     """The models talkpipe can list, a line per kind and source. ``own`` is
     the (source, model) the agent runs on: when no chat default is set and
     the chat models listed include it, a last line says to pick it."""
-    try:
-        from talkpipe.llm.model_listing import KINDS
-        from talkpipe.llm.model_listing import list_models as listing
-    except ImportError:  # talkpipe before 1.5.0a6
-        return (
-            "This talkpipe cannot list models. Ask the user which model and "
-            "source to use."
-        )
     if kind == "chat":
         kind = "completion"
     lines = []

@@ -57,7 +57,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- talkpipe 1.5 is now required (`talkpipe>=1.5.0a5`, a pre-release until
+- talkpipe 1.5 is now required (`talkpipe>=1.5.0a6`, a pre-release until
   1.5.0 is out); earlier releases are no longer supported.
 
 ### Fixed

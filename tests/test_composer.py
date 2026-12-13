@@ -463,8 +463,6 @@ def test_without_a_chat_default_the_agent_is_told_its_own_model(window, monkeypa
 
 
 def test_the_agent_can_list_the_sources_and_their_models(window, monkeypatch):
-    model_listing = pytest.importorskip("talkpipe.llm.model_listing")
-
     sources = tools(window)["list_model_sources"]()
     assert "chat (completion): " in sources
     assert "ollama" in sources.splitlines()[0]
@@ -479,7 +477,7 @@ def test_the_agent_can_list_the_sources_and_their_models(window, monkeypatch):
         }[kind]
         return [{"source": s, "model": m, "capabilities": None} for s, m in models]
 
-    monkeypatch.setattr(model_listing, "list_models", listing)
+    monkeypatch.setattr(agent_pane, "listing", listing)
     list_models = tools(window)["list_models"]
     assert list_models().splitlines() == [
         'chat (completion) models, source="ollama": a-chat, b-chat',
