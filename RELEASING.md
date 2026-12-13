@@ -175,8 +175,7 @@ its own, and the preparation starts again afterwards.
    self-hosted server is a record only. `publish-package` also ignores any
    tag that does not start with `v`, so a stray publish cannot upload to
    PyPI.
-7. **Verify** with a fresh environment: `pip install talkpipe-agents==X.Y.Z`
-   (add `--pre` for a pre-release that needs a TalkPipe pre-release),
+7. **Verify** with a fresh environment: `pip install talkpipe-agents==X.Y.Z`,
    `python -c "import talkpipe_agents; print(talkpipe_agents.__version__)"`.
 8. **Close** the release issue.
 

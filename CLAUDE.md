@@ -74,12 +74,12 @@ Code quality — CI fails on any of these, so run them before pushing:
   `litellm`, or any `register_agent_model` source
   (`docs/model-providers.md`); keep docs and code provider-neutral. This workspace has
   no OpenAI/Anthropic keys, so live experiments use Ollama via
-  `TALKPIPE_OLLAMA_SERVER_URL` (`http://deeplearn:11434`); tests must
+  `TALKPIPE_OLLAMA_SERVER_URL` (the workspace notes give the address); tests must
   never require a live model of any provider.
 
 ## Workflow
 
-This repo is hosted on the deeplearn.local Gitea. The branch → commit →
+This repo is developed on a self-hosted server. The branch → commit →
 AGit merge request workflow, no-attribution rule, API-token review
 loop, and issue handling are defined globally in `~/.claude/CLAUDE.md`
 and apply here. MRs target `main`. Leave the checkout clean and on
