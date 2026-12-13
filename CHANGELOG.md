@@ -80,6 +80,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   output of the side-by-side example matches what `formatItem` prints.
 - `docs/examples/check_examples.py` closes its Composer window when it is
   done, so a passing run no longer ends in a Qt traceback.
+- The Agent pane reports a setting it cannot read, or a model it cannot
+  build, in plain words: the chat line no longer starts with the
+  exception's type (`ValueError:`), and bad model parameters are named
+  as the form labels them (`Model parameters: …`).
+- The notepad example on `docs/tools-and-skills.md` sets `max_turns=20`;
+  with the default of 8 the agent ran out of model calls while keeping
+  its notes and the script printed an empty answer.
+- Documentation: what `SearchMemoryStore` needs to find anything (an
+  index that exists, a query the index can match, since talkpipe's
+  full-text indexes want every word of the message, and a `min_score` on
+  the index's own scale); how to ask the Agent pane about a failed run so
+  that it reads the output; what the pane says when a message uses up its
+  model calls.
+- Release procedure: the security scan is written out as commands (the
+  scanners need an environment of their own; `safety` does not start in
+  the development environment), the build step says to install `build`
+  and `twine`, and the model check says what a run without a tool call
+  means.
 
 ## 0.4.0 (2026-11-05)
 

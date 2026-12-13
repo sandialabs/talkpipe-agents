@@ -9,8 +9,9 @@ Export tabs. Each message goes to an
 :class:`~talkpipe_agents.AgentChat` whose tools read the workflow, look
 up components and edit the canvas through the Composer's plugin API
 (:class:`talkpipe.app.composer.api.Composer`), so every change is
-checked, drawn and undoable like one made by hand. The agent does not
-run the workflow; the user presses Run.
+checked, drawn and undoable like one made by hand. With the user's
+permission (Agent settings, Test runs) the agent also runs the workflow,
+as the Run button does, to check what it prints.
 
 The model is chosen in the pane (empty fields mean talkpipe's configured
 ``default_model_source`` / ``default_model_name``) and remembered.
@@ -1031,6 +1032,8 @@ class AgentSettings(QWidget):
             text = str(e)
             if "float" in text:
                 text = f"Temperature must be a number, not {temperature!r}."
+            else:  # the only other field that is parsed
+                text = f"Model parameters: {text}"
             self.error.setText(text)
             self.error.show()
             raise ValueError(text) from None
@@ -1242,7 +1245,10 @@ class AgentPane(QWidget):
                 )
             chat = self._chat_for_next_message()
         except Exception as e:  # no model configured, a missing extra, ...
-            self.transcript.append(("error", f"{type(e).__name__}: {e}"))
+            # a ValueError is a message written for the user (a field that
+            # cannot be read, no model, an unknown source): its type adds nothing
+            said = str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}"
+            self.transcript.append(("error", said))
             self._render()
             return
         self._set_busy(True)

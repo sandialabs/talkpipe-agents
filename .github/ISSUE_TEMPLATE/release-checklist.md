@@ -24,9 +24,11 @@ does not tag, push tags, move `stable` or publish.
 - [ ] The `talkpipe>=…` floors name a TalkPipe release that is on PyPI and that this release works with
 - [ ] CHANGELOG: `Unreleased` renamed to the version, merge request opened
 - [ ] Unit tests, the signature check, ruff and mypy pass
-- [ ] bandit and safety pass
+- [ ] bandit and safety pass (the scanners in an environment of their own, as RELEASING.md step 5 shows)
 - [ ] sdist and wheel build with the release version and pass `twine check`
+        - pip install build twine
         - SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z python -m build
+        - twine check dist/*
 - [ ] Wheel installs with `[composer]` in a new environment, reports the version, and importing talkpipe registers `llmAgent` and `scriptTool`
 - [ ] In that environment, `chatterlang_script` runs an `llmAgent[...]` step that calls a tool, against a real model
 - [ ] In that environment, every example on docs/examples.md passes with a real model, with default models configured and, for the Agent pane, with none

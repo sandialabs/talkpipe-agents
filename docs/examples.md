@@ -373,8 +373,11 @@ pane itself runs on.
 - **Select a step first** and the agent is told which one, so "change
   this to read PDF files" or "put the answer in a field called reply"
   needs no step name.
-- **Ask about a failure.** After a run fails, "Why did that fail?" lets
-  the agent read the Output tab (`get_output`) and fix the workflow.
+- **Ask about a failure.** After a run fails, "The run failed. Read its
+  output and fix the workflow." has the agent read the Output tab
+  (`get_output`) and repair what it finds. Name the output: asked only
+  "Why did that fail?", the agent tends to answer from the workflow's
+  steps without reading what the run printed.
 - **Be specific about the output** ("print the name and the count",
   "one line per file"): the agent builds what you describe.
 - Each change is one undo step, and **New chat** starts the conversation

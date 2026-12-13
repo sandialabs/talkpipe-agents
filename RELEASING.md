@@ -69,8 +69,26 @@ its own, and the preparation starts again afterwards.
    `TALKPIPE_CHECK_SIGNATURES=1 pytest`, `ruff check .`,
    `ruff format --check .` and `mypy`.
 5. **Security.** `bandit` and `safety`, run the way the `security-scan` job
-   runs them.
-6. **Build.** The tag does not exist yet, so give the build the version:
+   runs them: the scanners in an environment of their own, scanning the
+   packages of a second one that holds the package with no extras. (In
+   the development environment `safety` stops with a `TypeError` about
+   an `httpx.Timeout` before it scans anything, because that environment
+   also holds `httpx2`.) Without a `SAFETY_API_KEY`:
+
+   ```bash
+   python -m venv /tmp/scan-tools && /tmp/scan-tools/bin/pip install bandit safety
+   python -m venv /tmp/scanned && /tmp/scanned/bin/pip install .
+   /tmp/scan-tools/bin/bandit -c pyproject.toml -r src/
+   /tmp/scanned/bin/python -m pip freeze --exclude-editable > /tmp/installed.txt
+   (cd /tmp && scan-tools/bin/safety check --stdin < installed.txt)
+   ```
+
+   `safety check` is run from outside the checkout because it refuses
+   the checkout's `.safety-policy.yml`; with a key, the job runs
+   `safety scan` in the checkout instead.
+6. **Build.** `build` and `twine` are not in the `dev` extra; install
+   them first (`pip install build twine`). The tag does not exist yet, so
+   give the build the version:
 
    ```bash
    SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z python -m build
@@ -94,6 +112,8 @@ its own, and the preparation starts again afterwards.
    ```
 
    It exits 0, the log shows the `calculator` call, and the answer is 396.
+   A run that answers 396 with no `agent → calculator(...)` line did the
+   sum without the tool, which a model does now and then: run it again.
 9. **Documentation examples.** Every example on `docs/examples.md`, as
    written, against a real model: the ChatterLang and Python examples are
    run, and each Agent pane example is typed into an offscreen Composer and

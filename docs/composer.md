@@ -150,7 +150,7 @@ The other fields:
 |---|---|
 | Temperature | The sampling temperature; empty for the model's own |
 | Model parameters | Provider request parameters as JSON, as `llmAgent`'s `model_params`. With Ollama they are its options, e.g. `{"num_ctx": 32768}` for a longer context, or `{"num_predict": 8192}` for longer replies from a model that thinks first |
-| Model calls | Model calls per message (30 by default); one call may make several tool calls |
+| Model calls | Model calls per message (30 by default); one call may make several tool calls. A message that uses them all up is answered "the agent stopped at its turns limit (30) before answering": raise this number, or ask for less at once |
 | Time | A time budget per message; once it is spent, the agent answers with what it has |
 | Tokens | A soft cap on the input and output tokens of one message |
 | Test runs | Whether the agent may run the workflow to check its output: ask each time, allowed, or never |
@@ -160,8 +160,8 @@ The other fields:
 Everything is remembered between sessions, and **Restore defaults**
 clears it. A change applies from the next message, and the conversation
 carries on with it. A field that cannot be read (a temperature that is
-not a number, model parameters that are not JSON) is named in red, and
-the message is not sent.
+not a number, model parameters that are not JSON) is named in red under
+the fields and in the chat, and the message is not sent.
 
 The pane uses `AgentChat` with these tools, so a model that handles tool
 calls well works best. Tests drive it offline with the scripted model,

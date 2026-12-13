@@ -238,6 +238,7 @@ def test_unset_settings_say_where_to_set_them(window, monkeypatch):
     pane.send("print hello")
     role, text = pane.transcript[-1]
     assert role == "error"
+    assert "ValueError" not in text
     assert "Agent settings" in text
     assert "Edit ▸ Settings" in text
     assert pane.settings_button.isChecked()
@@ -290,6 +291,8 @@ def test_a_bad_entry_is_named_and_nothing_is_sent(pane, scripted_model):
     role, text = pane.transcript[-1]
     assert role == "error"
     assert "model_params" in text
+    # the field is named as the form labels it, with no exception type
+    assert text.startswith("Model parameters: ")
     assert pane.agent_settings.error.isVisibleTo(pane.agent_settings)
     pane.agent_settings.model_params.clear()
     pane.agent_settings.temperature.setText("warm")
