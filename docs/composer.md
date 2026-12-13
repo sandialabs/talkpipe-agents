@@ -14,8 +14,14 @@ pip install "talkpipe-agents[composer]"
 chatterlang_composer
 ```
 
-Without it the segments work as before on any talkpipe from 1.1; the
-declarations below simply have no effect.
+Until 0.5.0 is released, name the pre-release, or pip installs 0.4, which
+has no `composer` extra (pip says so in a warning and installs no
+Composer): `pip install "talkpipe-agents[composer]>=0.5.0a1"`.
+
+Without the extra, the segments work as before and the declarations
+below still reach talkpipe's compiler and `talkpipe.catalog`; only the
+Composer window and its Agent pane are missing. `chatterlang_composer`
+then stops with the `pip install` that adds it.
 
 ## What the segments declare
 
@@ -52,8 +58,8 @@ provider. A failure says why, in the provider's words:
 
 ```
 model 'qwen3:4b' did not answer via ollama: ResponseError: model 'qwen3:4b'
-not found (on the Ollama server at http://deeplearn:11434; pull it there
-with `ollama pull qwen3:4b`)
+not found (on the Ollama server at http://localhost:11434; pull it there
+with `ollama pull qwen3:4b`) (status code: 404)
 ```
 
 The same check runs outside the Composer:

@@ -1230,6 +1230,16 @@ class AgentPane(QWidget):
             name = self.composer.step(selected)["name"]
             message = f"(The selected step is {selected}, {name}.)\n\n{message}"
         try:
+            if self.agent_settings.summary().startswith("No model"):
+                # talkpipe's own message names script parameters and
+                # environment variables; here the place to look is the pane
+                self.settings_area.setVisible(True)
+                self.settings_button.setChecked(True)
+                raise ValueError(
+                    "no model is set for the agent. Choose a source and a "
+                    "model in Agent settings (above), or for every workflow "
+                    "in Edit ▸ Settings, then send the message again."
+                )
             chat = self._chat_for_next_message()
         except Exception as e:  # no model configured, a missing extra, ...
             self.transcript.append(("error", f"{type(e).__name__}: {e}"))

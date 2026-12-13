@@ -232,6 +232,16 @@ def test_unset_settings_say_where_to_set_them(window, monkeypatch):
     assert pane.model.placeholderText() == "not set"
     assert "(default_model_name)" in pane.agent_settings.note.text()
     assert pane.model_label.text() == "No model set: open Agent settings"
+    # a message sent anyway is answered with where to choose one, not with
+    # talkpipe's advice for scripts and environment variables
+    pane.settings_button.setChecked(False)
+    pane.send("print hello")
+    role, text = pane.transcript[-1]
+    assert role == "error"
+    assert "Agent settings" in text
+    assert "Edit ▸ Settings" in text
+    assert pane.settings_button.isChecked()
+    assert not pane.busy
 
 
 def test_the_settings_link_opens_the_composer_settings(window, pane, monkeypatch):

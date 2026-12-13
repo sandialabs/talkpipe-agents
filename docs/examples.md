@@ -105,10 +105,8 @@ INPUT FROM echo[data="When does the Lisbon trip start?|What is the hotel confirm
 ```
 Question: When does the Lisbon trip start?
 Answer: The Lisbon trip starts on 2026-06-02.
-
 Question: What is the hotel confirmation number?
 Answer: The hotel confirmation number is LX-4471.
-
 Question: How many days are there from the flu shot to 2026-12-01?
 Answer: There are 59 days between the flu shot (2026-10-03) and 2026-12-01.
 ```
@@ -204,6 +202,9 @@ of this repository:
 pip install "talkpipe-agents[composer]"
 chatterlang_composer
 ```
+
+(Until 0.5.0 is released, install the pre-release by name:
+`pip install "talkpipe-agents[composer]>=0.5.0a1"`.)
 
 The Agent pane is a tab on the right, beside Selected step and Recipes;
 click it to bring it forward. Its top line names the model

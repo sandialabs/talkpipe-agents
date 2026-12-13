@@ -44,7 +44,7 @@ design ("Putting Agents in their Place").
 ## Environment
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev,composer]'
 .venv/bin/pytest
 ```
 

@@ -448,6 +448,11 @@ def main() -> int:
             )
             if not ok or (args.show and detail):
                 print(detail, flush=True)
+    if args.only != "scripts" and pane is not None:
+        # a window left open is torn down as the interpreter exits, and Qt
+        # then prints a traceback from a scene that is already gone
+        pane.window.close()
+        pane.app.processEvents()
     print(f"\n{'example':<22} passed")
     short = False
     for name, count in passed.items():

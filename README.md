@@ -25,6 +25,13 @@ providers too; see [Model providers](docs/model-providers.md).
 pip install talkpipe-agents
 ```
 
+Until 0.5.0 is released, that command installs 0.4, which predates what
+these pages say about talkpipe 1.5 and the Composer. To get the 0.5
+pre-release, name it: `pip install "talkpipe-agents>=0.5.0a1"` (the same
+requirement works with `uv pip install` and `uv add`). pip and uv then
+also accept the talkpipe 1.5 pre-release it requires; no `--pre` is
+needed.
+
 (To install from source, use a git clone, not a source archive, as
 described under [Development](#development).)
 
@@ -187,13 +194,19 @@ Local development uses [uv](https://docs.astral.sh/uv/) against the committed
 `uv.lock`, so contributors share one reproducible set of versions:
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev --extra composer
 uv run pytest
 ```
 
 Tests run fully offline: the `scripted_model` fixture from
 `talkpipe_agents.testing` replays planned tool calls and answers as the
-model source `"scripted"`.
+model source `"scripted"`. The `composer` extra is there for the Agent
+pane's tests, which build real Qt widgets offscreen (no display is
+needed); without the extra those tests are skipped, not failed. The
+release checks run the suite a second time as
+`TALKPIPE_CHECK_SIGNATURES=1 pytest`, which makes every talkpipe component
+check the items it receives and emits against the types it declares, so
+a declaration that has drifted from the code fails a test.
 
 ### Code quality
 
@@ -212,7 +225,7 @@ the same checks on every commit, opt in once per clone with
 gate locally.
 
 **CI does not use the lockfile.** It installs with pip (`pip install -e
-'.[dev]'`) and resolves dependencies fresh, on purpose: that is what someone
+'.[dev,composer]'`) and resolves dependencies fresh, on purpose: that is what someone
 installing this package gets, so the build breaks when *they* would break. A
 dependency problem that only the lockfile hides is one we want CI to see.
 

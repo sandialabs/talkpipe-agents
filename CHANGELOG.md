@@ -25,7 +25,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   workflow, looks up the installed components and edits the canvas
   through the Composer's plugin API, so every change is checked, drawn
   and undoable, and it fixes the problems the Composer reports before it
-  answers. It never runs the workflow. Its Agent settings work like an
+  answers. Its Agent settings work like an
   `llmPrompt` step's form: an empty source or model follows Edit ▸
   Settings, which the field and a note show (with a link there), and
   one typed in is the pane's own. Temperature, model parameters, model
@@ -68,6 +68,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   newer Ollama servers and Ollama's cloud, whose error is worded
   differently ("the model returned a tool call that could not be
   parsed"); it used to end the run.
+- The Agent pane answers a message sent with no model set by saying
+  where to choose one (Agent settings, or Edit ▸ Settings) and opening
+  Agent settings, instead of talkpipe's advice for script parameters and
+  environment variables.
+- Documentation: how to install the 0.5 pre-release (a plain `pip install
+  talkpipe-agents` still gives 0.4, which has no `composer` extra); what
+  an install without the `composer` extra keeps; the development setup
+  now installs the `composer` extra, without which the Agent pane's tests
+  are skipped, and mentions `TALKPIPE_CHECK_SIGNATURES=1`; the sample
+  output of the side-by-side example matches what `formatItem` prints.
+- `docs/examples/check_examples.py` closes its Composer window when it is
+  done, so a passing run no longer ends in a Qt traceback.
 
 ## 0.4.0 (2026-11-05)
 
