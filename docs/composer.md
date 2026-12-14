@@ -121,6 +121,17 @@ The agent works with the same Composer the user does:
   time** (the default: a dialog asks, and its **Always allow** button
   stops the asking), **Allowed**, or **Never**. A run is stopped after
   three minutes.
+
+  "It builds" is not "it works", and the pane holds the agent to that.
+  When the agent answers after changing the workflow without running
+  that version, or after a test run that failed (stopped, ended with an
+  error code, or printed an error), the pane sends it back once to run
+  and fix it; you see only the answer that follows. If the workflow is
+  still unchecked then, the answer ends with a note saying so (*Not
+  test-run* or *The agent's last test run of this workflow failed*).
+  Nothing is sent back or added when test runs are set to **Never** or
+  you declined the run: then the agent cannot check, and you know it
+  did not.
 - `list_agent_tools` lists the tools an `llmAgent` step can name in
   `tools=`, so a workflow with an agent in it uses the shipped tools
   instead of reinventing them.
