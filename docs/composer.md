@@ -91,6 +91,12 @@ The agent works with the same Composer the user does:
   receives and emits, its problems) and the Problems list.
 - `find_components`, `describe_component` and `fits_after` look up what
   is installed, so it uses real components and parameters.
+  `find_components` looks for the words in each component's name,
+  summary, documentation and parameters, best matches first, and words
+  that mean the same find each other (*prompt* finds `askFile`, *size*
+  or *stat* finds `fileInfo`). A search for one kind also names the best
+  matches of the other, so a search for a segment does not hide the
+  source that does the job.
 - `list_recipes` and `get_recipe` read the Composer's recipes, the
   starter workflows of its Recipes tab. Before it builds a kind of
   workflow for the first time in a chat, the agent looks for a recipe

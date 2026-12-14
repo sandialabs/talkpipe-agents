@@ -647,3 +647,75 @@ def test_the_instructions_tell_building_from_working():
     assert "never quietly build something else" in prompt
     assert "askFile (directory=True for a folder)" in prompt
     assert "listFiles emits each path as a string" in prompt
+
+
+class _Param:
+    def __init__(self, name, description=""):
+        self.name, self.description = name, description
+
+
+class _Component:
+    def __init__(self, name, summary, doc="", params=(), kind="segment"):
+        self.name, self.summary, self.doc, self.kind = name, summary, doc, kind
+        self.params = tuple(_Param(*p) for p in params)
+
+
+LIBRARY = [
+    _Component("prompt", "Lines typed by the user.", kind="source"),
+    _Component("askFile", "Ask the user for a file (or a folder).", kind="source"),
+    _Component("listFiles", "List the files matching a pattern."),
+    _Component("fileInfo", "Emit a file's metadata (size, modification time)."),
+    _Component("shingle", "Cut text into pieces.", params=[("size", "Piece length")]),
+    _Component("monitor", "Watch a service.", doc="Reports its status."),
+    _Component("readcsv", "Read rows.", doc="Each row of the spreadsheet."),
+    _Component("fork", "Split the stream.", kind="fork"),
+]
+
+
+def found(query, kind=""):
+    lines = agent_pane.search_components(LIBRARY, query, kind).splitlines()
+    return [line.split(" (")[0] for line in lines]
+
+
+def test_the_search_reads_the_documentation_and_the_parameters():
+    # a word in the name or summary comes before one only in a parameter
+    assert found("size") == ["fileInfo", "shingle"]
+    # in the documentation a word counts whole: "stat" is not "status"
+    assert "monitor" in found("status")
+    assert "monitor" not in found("stat")
+
+
+def test_words_that_mean_the_same_find_each_other():
+    # "info" is in fileInfo's name; shingle only has a "size" parameter
+    assert found("stat") == ["fileInfo", "shingle"]
+    assert found("prompt") == ["prompt", "askFile"]  # the word itself comes first
+    assert found("directory")[0] == "askFile"  # its summary says "folder"
+    assert found("spreadsheet") == ["readcsv"]
+
+
+def test_a_search_of_one_kind_names_the_best_of_the_other():
+    lines = agent_pane.search_components(LIBRARY, "file", "segment").splitlines()
+    assert [line.split(" (")[0] for line in lines[:2]] == ["listFiles", "fileInfo"]
+    assert lines[-1] == "Also, of kind source: askFile"
+    assert "fork" not in agent_pane.search_components(LIBRARY, "", "")
+    assert agent_pane.search_components(LIBRARY, "", "source") == (
+        "sources: prompt, askFile"
+    )
+    assert "No component matches" in agent_pane.search_components(LIBRARY, "zzzz")
+
+
+def test_components_found_only_by_their_documentation_are_few(monkeypatch):
+    many = [_Component(f"s{i}", "A step.", doc="Uses a file.") for i in range(30)]
+    lines = agent_pane.search_components([*LIBRARY, *many], "file").splitlines()
+    assert lines[-1] == "... and 20 more: narrow the query"
+    assert sum(line.startswith("s") and "A step." in line for line in lines) == 10
+
+
+def test_the_agent_finds_what_the_installed_components_can_do(window):
+    find = tools(window)["find_components"]
+    assert "askFile (source)" in find(query="prompt")
+    assert (
+        find(query="file", kind="segment")
+        .splitlines()[-1]
+        .startswith("Also, of kind source: askFile")
+    )

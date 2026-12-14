@@ -271,6 +271,107 @@ def noted_answer(answer: str, runs: RunRecord, told_of_failure: bool) -> str:
     return answer
 
 
+#: Words that mean the same when looking for a component: a query word also
+#: finds the components that use another word of its group.
+SYNONYMS = (
+    ("ask", "prompt", "choose", "question", "dialog"),
+    ("size", "stat", "info", "metadata", "bytes"),
+    ("date", "time", "modified"),
+    ("folder", "directory"),
+    ("file", "path"),
+    ("write", "save", "export", "dump"),
+    ("read", "load", "extract", "parse"),
+    ("list", "walk", "glob"),
+    ("csv", "tsv", "spreadsheet", "table"),
+    ("filter", "keep", "drop", "where", "select"),
+    ("web", "url", "http", "download", "fetch"),
+    ("search", "query", "retrieve", "lookup"),
+    ("model", "llm"),
+    ("summarize", "summary"),
+    ("count", "number", "length"),
+    ("sort", "order", "rank"),
+    ("delete", "remove"),
+    ("email", "mail"),
+    ("print", "show", "display"),
+    ("convert", "cast", "transform"),
+)
+#: What a query word is worth where a component has it: in its name, in its
+#: summary, or only in its documentation and parameters (there as a whole
+#: word: "stat" is not "status"). A word of the same group is worth less.
+_WORTH = {True: (12, 8, 2), False: (5, 3, 1)}
+#: The most components listed that mention the query only in their
+#: documentation or parameters.
+MAX_DOC_ONLY = 10
+
+
+def _word_score(word: str, name: str, summary: str, doc: str) -> tuple[int, bool]:
+    """What ``word`` finding the component is worth, and whether its name
+    or summary had the word or one of its group. Each further word of the
+    group that the component uses adds one, so of two components found by
+    a synonym the one that is more about the subject comes first."""
+    group = {w for g in SYNONYMS if word in g for w in g} | {word}
+    best, direct, used = 0, False, 0
+    for w in sorted(group):
+        in_name, in_summary = w in name, w in summary
+        in_doc = bool(re.search(rf"\b{re.escape(w)}(s|es)?\b", doc))
+        if not (in_name or in_summary or in_doc):
+            continue
+        used += 1
+        name_worth, summary_worth, doc_worth = _WORTH[w == word]
+        worth = name_worth if in_name else summary_worth if in_summary else doc_worth
+        if worth > best:
+            best = worth
+        direct = direct or in_name or in_summary
+    return (best + used - 1 if best else 0), direct
+
+
+def search_components(components: Any, query: str = "", kind: str = "") -> str:
+    """The sources and segments among ``components`` that ``query`` finds,
+    one per line and best first, as ``find_components`` returns them.
+
+    A word counts most in a component's name, then in its summary, then in
+    its documentation and parameters; a word of the same ``SYNONYMS`` group
+    counts less. Components that have the words only in their documentation
+    come last, ``MAX_DOC_ONLY`` of them at most. With ``kind``, the best of
+    the other kind are named in a last line, so that a search for a segment
+    does not hide the source that does the job."""
+    offered = [c for c in components if c.kind in ("source", "segment")]
+    words = query.lower().split()
+    if not words:
+        return "\n".join(
+            f"{k}s: " + ", ".join(c.name for c in offered if c.kind == k)
+            for k in ("source", "segment")
+            if (not kind or k == kind) and any(c.kind == k for c in offered)
+        )
+    scored = []
+    for position, c in enumerate(offered):
+        doc = " ".join(
+            [c.doc, *(f"{p.name} {p.description or ''}" for p in c.params)]
+        ).lower()
+        found = [_word_score(w, c.name.lower(), c.summary.lower(), doc) for w in words]
+        score = sum(worth for worth, _ in found)
+        if score:
+            scored.append((-score, position, any(d for _, d in found), c))
+    scored.sort(key=lambda entry: entry[:2])
+    mine = [e for e in scored if not kind or e[3].kind == kind]
+    direct = [c for _, _, in_name, c in mine if in_name]
+    by_doc = [c for _, _, in_name, c in mine if not in_name]
+    listed = [
+        f"{c.name} ({c.kind}): {c.summary}"
+        for c in (direct[:MAX_LISTED] + by_doc[:MAX_DOC_ONLY])[:MAX_LISTED]
+    ]
+    more = len(direct) + len(by_doc) - len(listed)
+    if more > 0:
+        listed.append(f"... and {more} more: narrow the query")
+    others = [c.name for _, _, _, c in scored if kind and c.kind != kind][:5]
+    if others:
+        other = "source" if kind == "segment" else "segment"
+        listed.append(f"Also, of kind {other}: {', '.join(others)}")
+    return "\n".join(listed) or (
+        "No component matches; try other words, or lambda for a Python expression."
+    )
+
+
 def workflow_tools(
     composer: Composer,
     on_ui: Callable[[Callable[[], str]], str],
@@ -325,46 +426,16 @@ def workflow_tools(
     def find_components(query: str = "", kind: str = "") -> str:
         """Sources and segments that can be added. With a query, one per
         line as "name (kind): summary", best matches first; without one,
-        every name.
+        every name. The words are looked for in each component's name,
+        summary, documentation and parameters, and words that mean the same
+        here (ask and prompt, size and info, folder and directory) find each
+        other, so describe what the step should do.
 
         Args:
-            query: Words to look for in the name or summary; empty lists all.
+            query: Words for what the component does; empty lists all.
             kind: "source" or "segment" to list only those; empty for both.
         """
-        words = query.lower().split()
-
-        def read() -> str:
-            offered = [
-                c
-                for c in composer.components()
-                if c.kind in ("source", "segment") and (not kind or c.kind == kind)
-            ]
-            if not words:
-                return "\n".join(
-                    f"{k}s: " + ", ".join(c.name for c in offered if c.kind == k)
-                    for k in ("source", "segment")
-                    if any(c.kind == k for c in offered)
-                )
-            # the more of the words a component mentions, the earlier it comes
-            scored = [
-                (sum(w in f"{c.name} {c.summary}".lower() for w in words), c)
-                for c in offered
-            ]
-            found = [
-                f"{c.name} ({c.kind}): {c.summary}"
-                for score, c in sorted(scored, key=lambda sc: -sc[0])
-                if score
-            ]
-            more = len(found) - MAX_LISTED
-            listed = found[:MAX_LISTED]
-            if more > 0:
-                listed.append(f"... and {more} more: narrow the query")
-            return "\n".join(listed) or (
-                "No component matches; try other words, or lambda for a "
-                "Python expression."
-            )
-
-        return on_ui(read)
+        return on_ui(lambda: search_components(composer.components(), query, kind))
 
     @tool
     def describe_component(name: str, kind: str = "segment") -> str:

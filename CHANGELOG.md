@@ -17,6 +17,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   run printed goes with the user's next message, once. `get_output` now
   shows the error lines of a long output before its end.
   `workflow_tools` loses its `permit_run` parameter.
+- The Agent pane's `find_components` finds components by what they do.
+  It reads each component's documentation and parameters as well as its
+  name and summary, ranks a find in the name above one in the summary
+  above one in the documentation, and lets words that mean the same find
+  each other (ask and prompt, size and info, folder and directory). A
+  search limited to segments or to sources also names the best matches
+  of the other kind.
 - An answer that changed the workflow ends with a note that it has not
   been run, and an answer to a failed run that left the workflow as it
   was ends with a note that the run will fail again.
