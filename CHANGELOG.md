@@ -5,6 +5,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- The Composer's Agent pane no longer lets "it builds" pass for "it
+  works". An agent that answers after changing the workflow without
+  running that version, or after a test run that failed, is sent back
+  once to run and fix it; if the workflow is still unchecked, its answer
+  ends with a note saying that it was not test-run or that the last run
+  failed. Nothing is added when test runs are set to Never or the user
+  declined the run.
+- The agent's instructions now say that a workflow that builds is not
+  shown to work, that it must say so when it cannot do what was asked
+  instead of building something else, that `listFiles` emits path
+  strings and a `lambda` cannot touch the file system, and that a
+  question to the user is asked with `askFile`, `askText`, `askUrl` or
+  `askChoice` rather than `prompt`.
+
 ## 0.5.0a1 (2026-12-13)
 
 ### Added

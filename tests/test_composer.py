@@ -87,6 +87,7 @@ def test_the_plugin_adds_the_agent_pane_as_a_tab_that_is_not_in_front(window):
 
 
 def test_the_agent_writes_a_workflow(window, pane, scripted_model):
+    run_allowed(pane, "never")  # so it is not sent back to run what it wrote
     scripted_model.call("set_script", script=SCRIPT).say("I made it.")
     pane.send("Echo two letters and print them.")
     wait(pane)
@@ -562,3 +563,77 @@ def test_a_test_run_waits_until_the_problems_are_fixed(window, pane, scripted_mo
     wait(pane)
     assert scripted_model.tool_results[1].text.startswith("Not run: fix these problems")
     assert not window.composer.output()
+
+
+FAILING = 'INPUT FROM echo[data="a"] | lambda[expression="item.nope"] | print'
+
+
+def test_an_agent_that_did_not_run_its_change_is_sent_back(
+    window, pane, scripted_model
+):
+    run_allowed(pane, "always")
+    scripted_model.call("set_script", script=SCRIPT).say("It builds, so it works.")
+    scripted_model.call("test_run").say("It prints a and b.")
+    pane.send("Make it.")
+    wait(pane, timeout=60)
+    assert not scripted_model.remaining
+    # the user sees the checked answer only, with nothing added
+    assert pane.transcript[-1] == ("agent", "It prints a and b.")
+    assert [role for role, _ in pane.transcript].count("agent") == 1
+    assert not pane.runs.unchecked
+
+
+def test_an_answer_about_a_workflow_never_run_says_so(window, pane, scripted_model):
+    run_allowed(pane, "always")
+    scripted_model.call("set_script", script=SCRIPT).say("Done.").say("Still done.")
+    pane.send("Make it.")
+    wait(pane)
+    assert not scripted_model.remaining
+    answer = pane.transcript[-1][1]
+    assert answer.startswith("Still done.")
+    assert "Not test-run" in answer
+
+
+def test_an_answer_after_a_failed_run_says_so(window, pane, scripted_model):
+    run_allowed(pane, "always")
+    scripted_model.call("set_script", script=FAILING).call("test_run")
+    scripted_model.say("It works.").say("It works, really.")
+    pane.send("Make it.")
+    wait(pane, timeout=60)
+    assert not scripted_model.remaining
+    assert pane.runs.state == "failed"
+    assert "last test run of this workflow failed" in pane.transcript[-1][1]
+
+
+def test_a_run_the_user_refused_is_not_asked_for_again(
+    window, pane, scripted_model, monkeypatch
+):
+    from PySide6.QtWidgets import QMessageBox
+
+    asked = []
+    # a dialog closed without a choice means no
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: asked.append(box.text()))
+    run_allowed(pane, "ask")
+    scripted_model.call("set_script", script=SCRIPT).call("test_run")
+    scripted_model.say("Press Run.")
+    pane.send("Make it.")
+    wait(pane)
+    assert len(asked) == 1
+    assert pane.transcript[-1] == ("agent", "Press Run.")
+
+
+def test_a_question_that_changes_nothing_is_just_answered(window, pane, scripted_model):
+    run_allowed(pane, "always")
+    window.composer.import_script(SCRIPT)
+    scripted_model.call("get_workflow").say("It echoes two letters.")
+    pane.send("What does it do?")
+    wait(pane)
+    assert pane.transcript[-1] == ("agent", "It echoes two letters.")
+
+
+def test_the_instructions_tell_building_from_working():
+    prompt = agent_pane.system_prompt()
+    assert "say plainly that it is untested" in prompt
+    assert "never quietly build something else" in prompt
+    assert "askFile (directory=True for a folder)" in prompt
+    assert "listFiles emits each path as a string" in prompt

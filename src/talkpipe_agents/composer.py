@@ -21,7 +21,9 @@ Nothing here runs outside the Composer: the module imports Qt.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import re
 import threading
 import warnings
 from collections.abc import Callable
@@ -75,6 +77,9 @@ MAX_LISTED = 60
 #: How much of the Output tab ``get_output`` returns, from the end.
 MAX_OUTPUT = 4000
 
+#: What ``build_report`` says of a workflow with no steps.
+EMPTY = "The workflow is empty."
+
 #: What the chat shows before the first message.
 INTRO = (
     '*Ask for a workflow ("read the PDFs in a folder and summarize each") '
@@ -88,8 +93,11 @@ How to work:
 - An llmAgent step names its tools in tools=, e.g. tools=["calculator", "days_between"]. Those names are agent tools, not components: list_agent_tools lists them. Use scriptTool only to make a tool that does not exist yet, never to define one that list_agent_tools shows.
 - Do not leave debugging steps such as diagPrint in the workflow: the user sees only what they asked for printed.
 - To read the files in a folder: INPUT FROM echo[data="folder/*.md"] | listFiles | readtxt (each item then has content, source and title). exec runs a command without a shell, so wildcards such as *.md are not expanded there.
-- Use the values the user gave (a folder, a question, a number) as parameters. Do not add steps that ask the user something when it runs unless the user asks for that.
+- Use the values the user gave (a folder, a question, a number) as parameters. Do not add steps that ask the user something when it runs unless the user asks for that. When they do, use the sources made for it: askFile (directory=True for a folder), askText, askUrl, askChoice. Each asks once, with a dialog. prompt is for a workflow that takes line after line: it keeps asking until the user ends the input, and a pipeline written after it does not start before that.
 - If test_run shows an error or the wrong output, change the workflow and run it again; do not answer with a workflow whose last run failed.
+- "It builds" means only that every step can be created. It does not mean the workflow works: an expression that fails on the real items, a file that cannot be read and a filter that drops everything all build. Never tell the user a workflow works, or what it will print, unless a test run of this version showed it. If you changed the workflow and could not run it, say plainly that it is untested.
+- Do what was asked, or say that you cannot. When no component does what the user asked, tell them so and offer the nearest thing; never quietly build something else in its place (the length of a file's text where they asked for its size, some kinds of file where they asked for all).
+- listFiles emits each path as a string, not a path object, so item.stat() and item.name fail on it. A lambda has no modules (no os, no pathlib, no re) and cannot touch the file system, so it cannot get a file's size or date or whether it exists; only a component can.
 - Look before you change: call get_workflow to see the steps, their ids, parameters, what each receives and emits, and the problems the Composer found.
 - Use only components that exist. Find them with find_components and read describe_component before using one; never invent a component or a parameter name. fits_after lists the segments that can follow a step.
 - When no component does a small transformation, lambda[expression="..."] applies a Python expression to each item (the item is called item; a dictionary's keys are also variables), e.g. lambda[expression="item.upper()"]. Items from file readers and many other segments are objects, not dictionaries, so item['content'] fails on them: to work on one field, give lambda field= and use item for that field's value, which works for both, e.g. lambda[field="content", expression="len(item.split())", set_as="words"]. To put several fields on one line, use fillTemplate, e.g. fillTemplate[template="{title}: {summary}"], not a lambda that indexes the item. For safety lambda refuses an expression that contains any of these letters anywhere, even inside a name or a string: import, exec, eval, compile, open, file, input, dir, vars, locals, globals, getattr, setattr, super, property, __ . So call a field "name" or "path", never "filename" or "directory". Inside a lambda use single quotes for strings and no f-strings.
@@ -158,22 +166,89 @@ class _OnUi(QObject):
         return cast("_T", box["value"])
 
 
+class RunRecord:
+    """Whether a test run has shown the workflow working since the agent
+    last changed it, while it answers one message."""
+
+    def __init__(self) -> None:
+        #: "" (nothing changed, or a run since went well), "changed" (edited
+        #: and not run since) or "failed" (the last run failed).
+        self.state = ""
+        #: The user did not allow a test run: the agent cannot check.
+        self.refused = False
+
+    @property
+    def unchecked(self) -> bool:
+        """The agent could still check the workflow and has not."""
+        return bool(self.state) and not self.refused
+
+
+#: What the agent is told, once, when it answers with a workflow it has not
+#: seen working.
+SEND_BACK = {
+    "changed": (
+        "(From the Composer, not the user.) You changed the workflow and "
+        "did not run this version, so you do not know that it works: that "
+        "it builds does not show it. Call test_run now and fix what it "
+        "shows, then answer the user again. If you cannot run it, answer "
+        "again and say plainly that the workflow is untested."
+    ),
+    "failed": (
+        "(From the Composer, not the user.) The last test run of the "
+        "workflow failed, so it does not work as it is. Fix it and call "
+        "test_run again, then answer the user again. If you cannot make it "
+        "work, answer again and say plainly what fails."
+    ),
+}
+
+#: What the pane adds to an answer whose workflow was still not seen working.
+UNCHECKED_NOTE = {
+    "changed": (
+        "*Not test-run: the agent changed the workflow and did not run this "
+        "version, so nothing shows that it works. Press Run to see.*"
+    ),
+    "failed": (
+        "*The agent's last test run of this workflow failed: it does not "
+        "work as it is. The Output tab shows the run.*"
+    ),
+}
+
+
+def checked_answer(chat: Any, answer: str, runs: RunRecord) -> str:
+    """``answer``, unless the agent changed the workflow and no test run has
+    shown that version working: then the agent is sent back once
+    (``chat.ask``) and its new answer is returned, with a note for the user
+    when the workflow is still unchecked."""
+    if not runs.unchecked:
+        return answer
+    # if the model fails this time, the first answer stands
+    with contextlib.suppress(Exception):
+        answer = chat.ask(SEND_BACK[runs.state]) or answer
+    if runs.unchecked:
+        answer += "\n\n" + UNCHECKED_NOTE[runs.state]
+    return answer
+
+
 def workflow_tools(
     composer: Composer,
     on_ui: Callable[[Callable[[], str]], str],
     permit_run: Callable[[], bool] | None = None,
     chat_model: Callable[[], tuple[str, str]] | None = None,
+    runs: RunRecord | None = None,
 ) -> list[Any]:
     """The tools the agent reads and edits the workflow with. With
     ``permit_run`` (called on the Qt thread; whether the user lets this run
     happen) the agent may also run the workflow to see what it prints.
     ``chat_model`` gives the (source, model) the agent itself runs on, which
-    ``get_default_models`` names when no chat default is set. Each tool
-    that touches the workflow does so on the Qt thread through ``on_ui``."""
+    ``get_default_models`` names when no chat default is set. ``runs``
+    records each change and how each test run went. Each tool that touches
+    the workflow does so on the Qt thread through ``on_ui``."""
 
     def built(said: str) -> str:
         """``said``, whether the workflow builds, and what to do next."""
         report = build_report(composer.script())
+        if runs is not None and report != EMPTY:
+            runs.state = "changed"
         said += " " + report + shared_conversations(composer)
         if permit_run is not None and report.startswith("It builds"):
             said += " Next: call test_run to see what it prints before you answer."
@@ -568,7 +643,7 @@ def workflow_tools(
             Use it once the workflow builds, to see whether it prints what
             the user asked for; then fix it and run it again. A workflow
             that calls a model costs a request per item."""
-            return run_and_wait(composer, on_ui, allowed)
+            return run_and_wait(composer, on_ui, allowed, runs=runs)
 
         tools.append(test_run)
     return tools
@@ -655,6 +730,11 @@ def available_models(
 
 #: The longest a test run may take before it is stopped, in seconds.
 RUN_TIMEOUT = 180.0
+#: A line of a run's output that reports an error: a logged one, the one a
+#: ``prompt`` source prints and carries on after, or a traceback.
+_RUN_ERROR = re.compile(
+    r"^(ERROR:|Error: |Traceback \(most recent call last\))", re.MULTILINE
+)
 
 
 def run_and_wait(
@@ -662,9 +742,12 @@ def run_and_wait(
     on_ui: Callable[[Callable[[], Any]], Any],
     permit: Callable[[], bool],
     timeout: float = RUN_TIMEOUT,
+    runs: RunRecord | None = None,
 ) -> str:
     """Run the workflow through the Composer (its Output tab shows the
-    run), wait for it in this worker thread, and return the output."""
+    run), wait for it in this worker thread, and return the output.
+    ``runs`` is told how it went: a run that was stopped, ended with an
+    exit code other than 0 or printed an error failed."""
     done = threading.Event()
     code: list[int] = []
 
@@ -683,6 +766,8 @@ def run_and_wait(
                 composer.problems()
             )
         if not permit():
+            if runs is not None:
+                runs.refused = True
             return (
                 "The user did not allow a test run. Say that they can press "
                 "Run and ask you about the output."
@@ -705,6 +790,9 @@ def run_and_wait(
         note = ""
     on_ui(lambda: composer.run_finished.disconnect(finished))
     output = on_ui(composer.output)[-MAX_OUTPUT:].strip()
+    if runs is not None:
+        failed = bool(note) or code != [0] or bool(_RUN_ERROR.search(output))
+        runs.state = "failed" if failed else ""
     if not output:
         output = (
             "NOTHING. That is almost never what the user wants: a step dropped "
@@ -746,7 +834,7 @@ def build_report(script: str) -> str:
     """What compiling ``script`` finds: the error that stops it, or the
     warnings it gives. Nothing runs; the steps are only created."""
     if not script.strip():
-        return "The workflow is empty."
+        return EMPTY
     from talkpipe.chatterlang import compiler
 
     with warnings.catch_warnings(record=True) as caught:
@@ -1051,6 +1139,7 @@ class AgentPane(QWidget):
         super().__init__(parent)
         self.composer = composer
         self.on_ui = _OnUi(self)
+        self.runs = RunRecord()
         store = QSettings(
             QSettings.Format.IniFormat,
             QSettings.Scope.UserScope,
@@ -1173,6 +1262,7 @@ class AgentPane(QWidget):
                     options.get("source") or _configured(TALKPIPE_SOURCE),
                     options.get("model") or _configured(TALKPIPE_MODEL_NAME),
                 ),
+                self.runs,
             ),
             progress=lambda line: self._progress.emit(conversation, line),
             **options,
@@ -1254,10 +1344,15 @@ class AgentPane(QWidget):
         self._set_busy(True)
         self._render()
         conversation = self.conversation
+        # what the agent changes and runs while it answers this message; with
+        # test runs set to Never it cannot check, as when the user says no
+        runs = self.runs
+        runs.state = ""
+        runs.refused = self.agent_settings.test_runs.currentData() == "never"
 
         def work() -> None:
             try:
-                answer = chat.ask(message)
+                answer = checked_answer(chat, chat.ask(message), runs)
             except Exception as e:  # the model failed: say so in the pane
                 self._failed.emit(conversation, f"{type(e).__name__}: {e}")
             else:
