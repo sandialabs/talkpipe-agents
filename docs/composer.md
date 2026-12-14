@@ -113,29 +113,30 @@ The agent works with the same Composer the user does:
   anything. It catches what the canvas cannot see, such as a `lambda`
   expression that is not valid Python. Every edit tool's reply includes
   the same report, along with the Problems list.
-- `test_run` runs the workflow as the Run button does and reads what it
-  printed. The run shows in the Output tab as usual. The agent uses it
-  once the workflow builds, to check the output against what you asked
-  for. It will not run while the Composer reports a problem. **Test
-  runs** in Agent settings decides whether it may: **Ask each
-  time** (the default: a dialog asks, and its **Always allow** button
-  stops the asking), **Allowed**, or **Never**. A run is stopped after
-  three minutes.
-
-  "It builds" is not "it works", and the pane holds the agent to that.
-  When the agent answers after changing the workflow without running
-  that version, or after a test run that failed (stopped, ended with an
-  error code, or printed an error), the pane sends it back once to run
-  and fix it; you see only the answer that follows. If the workflow is
-  still unchecked then, the answer ends with a note saying so (*Not
-  test-run* or *The agent's last test run of this workflow failed*).
-  Nothing is sent back or added when test runs are set to **Never** or
-  you declined the run: then the agent cannot check, and you know it
-  did not.
 - `list_agent_tools` lists the tools an `llmAgent` step can name in
   `tools=`, so a workflow with an agent in it uses the shipped tools
   instead of reinventing them.
-- `get_output` reads what the last run printed.
+- `get_output` reads what your last run printed.
+
+None of the tools runs the workflow. The agent never does: a run can
+write and delete files, send mail and change an index, so it happens
+only when you press **Run**. The pane then passes the result to the
+agent:
+
+- **A run that fails** (it ends with an error code, or prints an error
+  or a traceback) shows in the chat as *The run failed* with the first
+  error, and a **Send run to agent** button appears beside Send. One
+  click sends the agent the run's errors and the end of its output and
+  asks it to fix them. Nothing goes to the model until you click. A run
+  you stopped yourself is not counted as failed.
+- **Any run** goes with your next message: the agent is told that you
+  ran the workflow, how it ended and what it printed, so "that is not
+  what I wanted" needs no pasting. Each run is passed on once.
+
+"It builds" is not "it works", and the pane says which you have. An
+answer that changed the workflow ends with *Not run yet*, and an answer
+to a failed run that left the workflow as it was ends with a note that
+the run will fail again.
 
 Every edit goes through the Composer's plugin API. Each one is checked
 and drawn at once, and Undo takes it back. A script that does not parse
@@ -164,7 +165,6 @@ The other fields:
 | Model calls | Model calls per message (30 by default); one call may make several tool calls. A message that uses them all up is answered "the agent stopped at its turns limit (30) before answering": raise this number, or ask for less at once |
 | Time | A time budget per message; once it is spent, the agent answers with what it has |
 | Tokens | A soft cap on the input and output tokens of one message |
-| Test runs | Whether the agent may run the workflow to check its output: ask each time, allowed, or never |
 | Summarize the start of long conversations | Have the model summarize old messages instead of dropping them |
 | Extra instructions | Added to the agent's instructions, e.g. "Prefer local models" |
 

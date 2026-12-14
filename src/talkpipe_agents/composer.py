@@ -9,9 +9,10 @@ Export tabs. Each message goes to an
 :class:`~talkpipe_agents.AgentChat` whose tools read the workflow, look
 up components and edit the canvas through the Composer's plugin API
 (:class:`talkpipe.app.composer.api.Composer`), so every change is
-checked, drawn and undoable like one made by hand. With the user's
-permission (Agent settings, Test runs) the agent also runs the workflow,
-as the Run button does, to check what it prints.
+checked, drawn and undoable like one made by hand. The agent never runs
+the workflow: the user does, with the Run button, and the pane passes what
+the run printed to the agent (a failed run with one click, any run with the
+user's next message).
 
 The model is chosen in the pane (empty fields mean talkpipe's configured
 ``default_model_source`` / ``default_model_name``) and remembered.
@@ -21,7 +22,6 @@ Nothing here runs outside the Composer: the module imports Qt.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 import threading
@@ -40,7 +40,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -74,7 +73,7 @@ TITLE = "Agent"
 MAX_TURNS = 30
 #: The most components ``find_components`` lists at once.
 MAX_LISTED = 60
-#: How much of the Output tab ``get_output`` returns, from the end.
+#: How much of a run's output the agent is shown, from the end.
 MAX_OUTPUT = 4000
 
 #: What ``build_report`` says of a workflow with no steps.
@@ -94,10 +93,10 @@ How to work:
 - Do not leave debugging steps such as diagPrint in the workflow: the user sees only what they asked for printed.
 - To read the files in a folder: INPUT FROM echo[data="folder/*.md"] | listFiles | readtxt (each item then has content, source and title). exec runs a command without a shell, so wildcards such as *.md are not expanded there.
 - Use the values the user gave (a folder, a question, a number) as parameters. Do not add steps that ask the user something when it runs unless the user asks for that. When they do, use the sources made for it: askFile (directory=True for a folder), askText, askUrl, askChoice. Each asks once, with a dialog. prompt is for a workflow that takes line after line: it keeps asking until the user ends the input, and a pipeline written after it does not start before that.
-- If test_run shows an error or the wrong output, change the workflow and run it again; do not answer with a workflow whose last run failed.
-- "It builds" means only that every step can be created. It does not mean the workflow works: an expression that fails on the real items, a file that cannot be read and a filter that drops everything all build. Never tell the user a workflow works, or what it will print, unless a test run of this version showed it. If you changed the workflow and could not run it, say plainly that it is untested.
+- You cannot run the workflow; only the user can, with the Run button. When they have, the Composer tells you how the run ended and what it printed, in a note before their message; get_output shows the same. Fix the cause the run shows (the step named in the error, the item it failed on) instead of working around it, and do not answer a failed run without changing the workflow unless you say plainly why you cannot fix it.
+- "It builds" means only that every step can be created. It does not mean the workflow works: an expression that fails on the real items, a file that cannot be read and a filter that drops everything all build. Never tell the user a workflow works, or what it will print, unless a run of this version showed it. After a change, say that it builds and has not been run, and ask the user to press Run.
 - Do what was asked, or say that you cannot. When no component does what the user asked, tell them so and offer the nearest thing; never quietly build something else in its place (the length of a file's text where they asked for its size, some kinds of file where they asked for all).
-- listFiles emits each path as a string, not a path object, so item.stat() and item.name fail on it. A lambda has no modules (no os, no pathlib, no re) and cannot touch the file system, so it cannot get a file's size or date or whether it exists; only a component can.
+- listFiles emits each path as a string, not a path object, so item.stat() and item.name fail on it. A lambda has no modules (no os, no pathlib, no re) and cannot touch the file system, so it cannot get a file's size or date or whether it exists; only a component can (find one: fileInfo, where it is installed, gives a file's size and date).
 - Look before you change: call get_workflow to see the steps, their ids, parameters, what each receives and emits, and the problems the Composer found.
 - Use only components that exist. Find them with find_components and read describe_component before using one; never invent a component or a parameter name. fits_after lists the segments that can follow a step.
 - When no component does a small transformation, lambda[expression="..."] applies a Python expression to each item (the item is called item; a dictionary's keys are also variables), e.g. lambda[expression="item.upper()"]. Items from file readers and many other segments are objects, not dictionaries, so item['content'] fails on them: to work on one field, give lambda field= and use item for that field's value, which works for both, e.g. lambda[field="content", expression="len(item.split())", set_as="words"]. To put several fields on one line, use fillTemplate, e.g. fillTemplate[template="{title}: {summary}"], not a lambda that indexes the item. For safety lambda refuses an expression that contains any of these letters anywhere, even inside a name or a string: import, exec, eval, compile, open, file, input, dir, vars, locals, globals, getattr, setattr, super, property, __ . So call a field "name" or "path", never "filename" or "directory". Inside a lambda use single quotes for strings and no f-strings.
@@ -107,7 +106,6 @@ How to work:
 - llmPrompt keeps one conversation across all the items it receives unless multi_turn=False, so every answer sees the earlier items. For a separate answer per item (a summary, a label, an extraction) set multi_turn=False.
 - Leave a parameter out to keep its default.
 - Models: before you add a step that uses a model (a chat model: llmPrompt, llmAgent, ragToText, ...; an embedding model: llmEmbed, makeVectorDatabase, searchVectorDatabase, ragToText, ...), call get_default_models. For a kind whose default is set, leave that step's model and source parameters out: they fall back to the default. For a kind with no default, call list_models for that kind, pick one model of the right kind from the list, set it and its source on every step that needs that kind, and tell the user which you picked. For a chat model, pick the one get_default_models says this chat runs on when the list shows it: it is known to work, and many listed models are small or slow. Never use a model name that list_models did not show. If the user names a model, use that one. Steps that write and search the same index must use the same embedding model.
-- When you have test_run, use it once the workflow builds, to see whether it prints what the user asked for, and fix it until it does. A workflow that calls a model costs a request per item, so run it when you think it is right, not after every edit. Without test_run, or when the user does not allow the run, the user runs the workflow with the Run button; get_output shows what the last run printed.
 - Answer briefly: say what you changed, or what you would need to know.
 
 ChatterLang, in short:
@@ -167,92 +165,131 @@ class _OnUi(QObject):
 
 
 class RunRecord:
-    """Whether a test run has shown the workflow working since the agent
-    last changed it, while it answers one message."""
+    """What the pane knows of the workflow's runs: whether the agent has
+    changed it since a run went well, and the user's last run."""
 
     def __init__(self) -> None:
-        #: "" (nothing changed, or a run since went well), "changed" (edited
-        #: and not run since) or "failed" (the last run failed).
+        #: "" (nothing changed, or a run since went well), "changed" (the
+        #: agent changed it and it has not been run since) or "failed" (the
+        #: last run failed).
         self.state = ""
-        #: The user did not allow a test run: the agent cannot check.
-        self.refused = False
+        #: The agent changed the workflow while answering the current message.
+        self.edited = False
+        #: The script of the run going on or just ended.
+        self.script = ""
+        #: The note on the last run that the agent has not been given yet.
+        self.report = ""
+        #: That run failed.
+        self.failed = False
 
-    @property
-    def unchecked(self) -> bool:
-        """The agent could still check the workflow and has not."""
-        return bool(self.state) and not self.refused
+    def ran(self, output: str, exit_code: int, changed_since: bool) -> None:
+        """The user's run of the workflow ended."""
+        self.failed = exit_code != 0 or bool(_RUN_ERROR.search(output))
+        self.state = "failed" if self.failed else ""
+        self.report = run_report(output, exit_code, self.failed, changed_since)
 
-
-#: What the agent is told, once, when it answers with a workflow it has not
-#: seen working.
-SEND_BACK = {
-    "changed": (
-        "(From the Composer, not the user.) You changed the workflow and "
-        "did not run this version, so you do not know that it works: that "
-        "it builds does not show it. Call test_run now and fix what it "
-        "shows, then answer the user again. If you cannot run it, answer "
-        "again and say plainly that the workflow is untested."
-    ),
-    "failed": (
-        "(From the Composer, not the user.) The last test run of the "
-        "workflow failed, so it does not work as it is. Fix it and call "
-        "test_run again, then answer the user again. If you cannot make it "
-        "work, answer again and say plainly what fails."
-    ),
-}
-
-#: What the pane adds to an answer whose workflow was still not seen working.
-UNCHECKED_NOTE = {
-    "changed": (
-        "*Not test-run: the agent changed the workflow and did not run this "
-        "version, so nothing shows that it works. Press Run to see.*"
-    ),
-    "failed": (
-        "*The agent's last test run of this workflow failed: it does not "
-        "work as it is. The Output tab shows the run.*"
-    ),
-}
+    def take_report(self) -> tuple[str, bool]:
+        """The note on the last run and whether it failed, once: the agent
+        is told of each run one time."""
+        report, self.report = self.report, ""
+        return report, bool(report) and self.failed
 
 
-def checked_answer(chat: Any, answer: str, runs: RunRecord) -> str:
-    """``answer``, unless the agent changed the workflow and no test run has
-    shown that version working: then the agent is sent back once
-    (``chat.ask``) and its new answer is returned, with a note for the user
-    when the workflow is still unchecked."""
-    if not runs.unchecked:
-        return answer
-    # if the model fails this time, the first answer stands
-    with contextlib.suppress(Exception):
-        answer = chat.ask(SEND_BACK[runs.state]) or answer
-    if runs.unchecked:
-        answer += "\n\n" + UNCHECKED_NOTE[runs.state]
+#: A line of a run's output that reports an error: a logged one, the one a
+#: ``prompt`` source prints and carries on after, or a traceback.
+_RUN_ERROR = re.compile(
+    r"^(ERROR:|Error: |Traceback \(most recent call last\)).*$", re.MULTILINE
+)
+#: The most error lines of a long output that go before its end.
+MAX_ERRORS = 5
+#: How much of one such line is kept.
+MAX_ERROR_LINE = 600
+
+
+def first_error(output: str) -> str:
+    """The first line of ``output`` that reports an error, shortened."""
+    found = _RUN_ERROR.search(output)
+    line = found.group(0) if found else ""
+    return line if len(line) <= 200 else line[:200] + "…"
+
+
+def run_excerpt(output: str) -> str:
+    """What the agent is shown of a run's output: all of it when short,
+    otherwise its end, after the error lines that the end leaves out (an
+    error printed before a long listing is the line that matters)."""
+    output = output.strip()
+    if len(output) <= MAX_OUTPUT:
+        return output
+    start, end = output[:-MAX_OUTPUT], output[-MAX_OUTPUT:]
+    errors = list(
+        dict.fromkeys(
+            found.group(0)[:MAX_ERROR_LINE] for found in _RUN_ERROR.finditer(start)
+        )
+    )[:MAX_ERRORS]
+    return "\n".join([*errors, "[...]", end])
+
+
+def run_report(output: str, exit_code: int, failed: bool, changed_since: bool) -> str:
+    """The note that tells the agent of a run the user made."""
+    shown = run_excerpt(output) or (
+        "NOTHING. That is almost never what the user wants: a step dropped "
+        "every item (a filter that never matches, such as 'Lisbon' in "
+        "item.lower(), where the lower-cased text has no capital L), or the "
+        "result is not printed."
+    )
+    return (
+        "(From the Composer, not typed by the user: the user ran the workflow"
+        + (", which has been changed since" if changed_since else "")
+        + f". The run ended with exit code {exit_code}"
+        + (" and FAILED" if failed else "")
+        + f". It printed:\n{shown}\n)"
+    )
+
+
+#: What the pane adds to an answer that changed the workflow.
+NOT_RUN_NOTE = (
+    "*Not run yet: the agent changed the workflow and cannot run it. Press "
+    "Run to see what it does; if the run fails, Send run to agent passes "
+    "the result back.*"
+)
+#: What it adds to an answer to a failed run that left the workflow as it was.
+STILL_FAILED_NOTE = (
+    "*The agent did not change the workflow, so the run that failed will fail again.*"
+)
+#: What Send run to agent sends as the user's message.
+FIX_RUN = "I ran the workflow and it failed. Fix what the run shows."
+
+
+def noted_answer(answer: str, runs: RunRecord, told_of_failure: bool) -> str:
+    """``answer`` with the pane's own note on what no run has shown: that
+    the workflow the agent just changed has not been run, or that it
+    answered a failed run and left the workflow as it was."""
+    if runs.edited:
+        return f"{answer}\n\n{NOT_RUN_NOTE}"
+    if told_of_failure:
+        return f"{answer}\n\n{STILL_FAILED_NOTE}"
     return answer
 
 
 def workflow_tools(
     composer: Composer,
     on_ui: Callable[[Callable[[], str]], str],
-    permit_run: Callable[[], bool] | None = None,
     chat_model: Callable[[], tuple[str, str]] | None = None,
     runs: RunRecord | None = None,
 ) -> list[Any]:
-    """The tools the agent reads and edits the workflow with. With
-    ``permit_run`` (called on the Qt thread; whether the user lets this run
-    happen) the agent may also run the workflow to see what it prints.
-    ``chat_model`` gives the (source, model) the agent itself runs on, which
+    """The tools the agent reads and edits the workflow with; none of them
+    runs it. ``chat_model`` gives the (source, model) the agent itself runs on, which
     ``get_default_models`` names when no chat default is set. ``runs``
-    records each change and how each test run went. Each tool that touches
+    is told of each change. Each tool that touches
     the workflow does so on the Qt thread through ``on_ui``."""
 
     def built(said: str) -> str:
         """``said``, whether the workflow builds, and what to do next."""
         report = build_report(composer.script())
-        if runs is not None and report != EMPTY:
+        if runs is not None:
+            runs.edited = True
             runs.state = "changed"
-        said += " " + report + shared_conversations(composer)
-        if permit_run is not None and report.startswith("It builds"):
-            said += " Next: call test_run to see what it prints before you answer."
-        return said
+        return said + " " + report + shared_conversations(composer)
 
     def problems_of(step_id: str) -> str:
         found = composer.step(step_id)["problems"]
@@ -534,8 +571,9 @@ def workflow_tools(
 
     @tool
     def get_output() -> str:
-        """What the last run of the workflow printed (its end)."""
-        return on_ui(lambda: composer.output()[-MAX_OUTPUT:] or "Nothing has run yet.")
+        """What the user's last run of the workflow printed (its end, after
+        the error lines of a long output)."""
+        return on_ui(lambda: run_excerpt(composer.output()) or "Nothing has run yet.")
 
     @tool
     def get_default_models() -> str:
@@ -612,7 +650,7 @@ def workflow_tools(
 
         return on_ui(read)
 
-    tools = [
+    return [
         list_recipes,
         get_recipe,
         get_default_models,
@@ -633,20 +671,6 @@ def workflow_tools(
         list_agent_tools,
         get_output,
     ]
-    if permit_run is not None:
-        allowed = permit_run
-
-        @tool
-        def test_run() -> str:
-            """Run the workflow as the user's Run button does, wait for it to
-            end, and return what it printed. The user may be asked first.
-            Use it once the workflow builds, to see whether it prints what
-            the user asked for; then fix it and run it again. A workflow
-            that calls a model costs a request per item."""
-            return run_and_wait(composer, on_ui, allowed, runs=runs)
-
-        tools.append(test_run)
-    return tools
 
 
 def recipes() -> list[Any]:
@@ -726,89 +750,6 @@ def available_models(
                 "the user asked for another: this chat runs on it, so it works."
             )
     return "\n".join(lines)
-
-
-#: The longest a test run may take before it is stopped, in seconds.
-RUN_TIMEOUT = 180.0
-#: A line of a run's output that reports an error: a logged one, the one a
-#: ``prompt`` source prints and carries on after, or a traceback.
-_RUN_ERROR = re.compile(
-    r"^(ERROR:|Error: |Traceback \(most recent call last\))", re.MULTILINE
-)
-
-
-def run_and_wait(
-    composer: Composer,
-    on_ui: Callable[[Callable[[], Any]], Any],
-    permit: Callable[[], bool],
-    timeout: float = RUN_TIMEOUT,
-    runs: RunRecord | None = None,
-) -> str:
-    """Run the workflow through the Composer (its Output tab shows the
-    run), wait for it in this worker thread, and return the output.
-    ``runs`` is told how it went: a run that was stopped, ended with an
-    exit code other than 0 or printed an error failed."""
-    done = threading.Event()
-    code: list[int] = []
-
-    def finished(mode: str, exit_code: int) -> None:
-        if mode == "run":
-            code.append(exit_code)
-            done.set()
-
-    def start() -> str:
-        if composer.is_running():
-            return "A run is already going; wait for it or ask the user to stop it."
-        if not composer.steps():
-            return "The workflow is empty."
-        if composer.problems():
-            return "Not run: fix these problems first. " + "; ".join(
-                composer.problems()
-            )
-        if not permit():
-            if runs is not None:
-                runs.refused = True
-            return (
-                "The user did not allow a test run. Say that they can press "
-                "Run and ask you about the output."
-            )
-        composer.run_finished.connect(finished)
-        composer.run()
-        if not composer.is_running():
-            composer.run_finished.disconnect(finished)
-            return "The run did not start: " + (composer.output() or "no reason given.")
-        return ""
-
-    refused = str(on_ui(start))
-    if refused:
-        return refused
-    if not done.wait(timeout):
-        on_ui(composer.stop)
-        done.wait(10)
-        note = f" (stopped after {timeout:.0f} seconds)"
-    else:
-        note = ""
-    on_ui(lambda: composer.run_finished.disconnect(finished))
-    output = on_ui(composer.output)[-MAX_OUTPUT:].strip()
-    if runs is not None:
-        failed = bool(note) or code != [0] or bool(_RUN_ERROR.search(output))
-        runs.state = "failed" if failed else ""
-    if not output:
-        output = (
-            "NOTHING. That is almost never what the user wants: a step dropped "
-            "every item. Usually it is a filter that never matches, such as "
-            "'Lisbon' in item.lower() (the lower-cased text has no capital "
-            "L), or a step whose result is not printed. Find that step and "
-            "fix it, then run again."
-        )
-    status = f"exit code {code[0]}" if code else "no exit code"
-    output += on_ui(lambda: shared_conversations(composer))
-    return (
-        f"The run ended{note}, {status}. It printed:\n{output}\n\n"
-        "Check this against every part of the user's request (each thing "
-        "they asked to see printed, and how). If anything is missing or "
-        "wrong, fix the workflow and run it again."
-    )
 
 
 def shared_conversations(composer: Composer) -> str:
@@ -934,17 +875,6 @@ class AgentSettings(QWidget):
         self.summarizing.setToolTip(
             "Have the model summarize old messages instead of dropping them"
         )
-        self.test_runs = QComboBox()
-        for label, mode in (
-            ("Ask each time", "ask"),
-            ("Allowed", "always"),
-            ("Never", "never"),
-        ):
-            self.test_runs.addItem(label, mode)
-        self.test_runs.setToolTip(
-            "Whether the agent may run the workflow, as the Run button does, "
-            "to check what it prints"
-        )
         self.instructions = QPlainTextEdit()
         self.instructions.setPlaceholderText(
             'Extra instructions for the agent, e.g. "Prefer local models."'
@@ -968,7 +898,6 @@ class AgentSettings(QWidget):
         form.addRow("Model calls", self.max_turns)
         form.addRow("Time", self.max_seconds)
         form.addRow("Tokens", self.max_total_tokens)
-        form.addRow("Test runs", self.test_runs)
         form.addRow(self.summarizing)
         form.addRow(self.instructions)
         form.addRow(self.error)
@@ -987,7 +916,6 @@ class AgentSettings(QWidget):
         for box in (self.max_turns, self.max_seconds, self.max_total_tokens):
             box.valueChanged.connect(self._save)
         self.summarizing.toggled.connect(self._save)
-        self.test_runs.currentIndexChanged.connect(self._save)
         self.instructions.textChanged.connect(self._save)
 
     # -- remembering -------------------------------------------------------
@@ -1004,9 +932,6 @@ class AgentSettings(QWidget):
         self.max_seconds.setValue(int(self._value("max_seconds", 0)))
         self.max_total_tokens.setValue(int(self._value("max_total_tokens", 0)))
         self.summarizing.setChecked(str(self._value("summarizing", "false")) == "true")
-        self.test_runs.setCurrentIndex(
-            max(0, self.test_runs.findData(str(self._value("test_runs", "ask"))))
-        )
         self.instructions.setPlainText(str(self._value("instructions")))
 
     def _save(self) -> None:
@@ -1022,7 +947,6 @@ class AgentSettings(QWidget):
             "summarizing", "true" if self.summarizing.isChecked() else "false"
         )
         store.setValue("instructions", self.instructions.toPlainText().strip())
-        store.setValue("test_runs", self.test_runs.currentData())
         self.refresh()
         self.changed.emit()
 
@@ -1034,7 +958,6 @@ class AgentSettings(QWidget):
         self.max_seconds.setValue(0)
         self.max_total_tokens.setValue(0)
         self.summarizing.setChecked(False)
-        self.test_runs.setCurrentIndex(0)
         self.instructions.clear()
 
     # -- what the settings give --------------------------------------------
@@ -1166,7 +1089,7 @@ class AgentPane(QWidget):
         #: Each conversation's number: a late answer to an earlier one is dropped.
         self.conversation = 0
         self.busy = False
-        #: (role, text): role is "user", "agent", "step" or "error".
+        #: (role, text): role is "user", "agent", "step", "run" or "error".
         self.transcript: list[tuple[str, str]] = []
 
         self.model_label = QLabel()
@@ -1183,6 +1106,8 @@ class AgentPane(QWidget):
         # a setting changed in Edit ▸ Settings is one an empty field follows
         composer.changed.connect(self.agent_settings.refresh)
         composer.changed.connect(self._show_model)
+        composer.run_started.connect(self._on_run_started)
+        composer.run_finished.connect(self._on_run_finished)
 
         self.view = QTextBrowser()
         self.view.setOpenExternalLinks(True)
@@ -1195,6 +1120,12 @@ class AgentPane(QWidget):
         self.new_button = QPushButton("New chat")
         self.new_button.setToolTip("Start a new conversation")
         self.new_button.clicked.connect(self.new_chat)
+        self.run_button = QPushButton("Send run to agent")
+        self.run_button.setToolTip(
+            "Give the agent the failed run's errors and output, and ask it to fix them"
+        )
+        self.run_button.clicked.connect(self.send_run)
+        self.run_button.hide()
         self.status = QLabel()
 
         header = QHBoxLayout()
@@ -1202,6 +1133,7 @@ class AgentPane(QWidget):
         header.addWidget(self.settings_button)
         buttons = QHBoxLayout()
         buttons.addWidget(self.status, 1)
+        buttons.addWidget(self.run_button)
         buttons.addWidget(self.new_button)
         buttons.addWidget(self.send_button)
         layout = QVBoxLayout(self)
@@ -1257,7 +1189,6 @@ class AgentPane(QWidget):
             tools=workflow_tools(
                 self.composer,
                 on_ui,
-                self.permit_run,
                 lambda: (
                     options.get("source") or _configured(TALKPIPE_SOURCE),
                     options.get("model") or _configured(TALKPIPE_MODEL_NAME),
@@ -1268,32 +1199,33 @@ class AgentPane(QWidget):
             **options,
         )
 
-    def permit_run(self) -> bool:
-        """Whether the agent may run the workflow now (the Qt thread): as
-        Agent settings say, asking the user when they say so."""
-        mode = self.agent_settings.test_runs.currentData()
-        if mode != "ask":
-            return bool(mode == "always")
-        box = QMessageBox(self)
-        box.setWindowTitle("Agent")
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setText(
-            "The agent wants to run the workflow, as Run does, to check what it prints."
-        )
-        box.setInformativeText(
-            "A workflow that calls a model costs a request per item. Agent "
-            "settings ▸ Test runs changes this."
-        )
-        run = box.addButton("Run", QMessageBox.ButtonRole.AcceptRole)
-        always = box.addButton("Always allow", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Don't run", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        if box.clickedButton() is always:
-            self.agent_settings.test_runs.setCurrentIndex(
-                self.agent_settings.test_runs.findData("always")
-            )
-            return True
-        return box.clickedButton() is run
+    # -- the user's runs ---------------------------------------------------
+
+    def _on_run_started(self, mode: str) -> None:
+        if mode == "run":
+            self.runs.script = self.composer.script()
+            self.runs.report = ""  # the run before this one no longer matters
+            self.run_button.hide()
+
+    def _on_run_finished(self, mode: str, exit_code: int) -> None:
+        """A run the user started ended: keep its result for the agent, and
+        when it failed say so in the chat and offer to send it."""
+        if mode != "run":
+            return
+        runner = getattr(getattr(self.composer, "window", None), "runner", None)
+        if getattr(runner, "stopped", False):
+            return  # the user stopped it: its exit code is not a failure
+        output = self.composer.output()
+        self.runs.ran(output, exit_code, self.composer.script() != self.runs.script)
+        if self.runs.failed:
+            said = first_error(output) or f"exit code {exit_code}"
+            self.transcript.append(("run", said))
+            self.run_button.show()
+            self._render()
+
+    def send_run(self) -> None:
+        """Send the failed run to the agent, asking it to fix what it shows."""
+        self.send(FIX_RUN)
 
     def _chat_for_next_message(self) -> AgentChat:
         """The chat to send to: the current one, or, when the settings
@@ -1316,7 +1248,8 @@ class AgentPane(QWidget):
         message = (self.input.toPlainText() if text is None else text).strip()
         if not message:
             return
-        self.input.clear()
+        if text is None:
+            self.input.clear()
         self.transcript.append(("user", message))
         selected = self.composer.selected()
         if selected:
@@ -1341,18 +1274,20 @@ class AgentPane(QWidget):
             self.transcript.append(("error", said))
             self._render()
             return
+        # what the user's last run printed goes with the message, once
+        report, told_of_failure = self.runs.take_report()
+        self.run_button.hide()
+        if report:
+            message = f"{report}\n\n{message}"
         self._set_busy(True)
         self._render()
         conversation = self.conversation
-        # what the agent changes and runs while it answers this message; with
-        # test runs set to Never it cannot check, as when the user says no
         runs = self.runs
-        runs.state = ""
-        runs.refused = self.agent_settings.test_runs.currentData() == "never"
+        runs.edited = False
 
         def work() -> None:
             try:
-                answer = checked_answer(chat, chat.ask(message), runs)
+                answer = noted_answer(chat.ask(message), runs, told_of_failure)
             except Exception as e:  # the model failed: say so in the pane
                 self._failed.emit(conversation, f"{type(e).__name__}: {e}")
             else:
@@ -1391,6 +1326,11 @@ class AgentPane(QWidget):
                 parts.append(text)
             elif role == "step":
                 parts.append(f"*{text}*")
+            elif role == "run":
+                parts.append(
+                    f"**The run failed:** `{text}`. *Send run to agent* gives "
+                    "the agent the run's output and asks it to fix it."
+                )
             else:
                 parts.append(f"**Error:** {text}")
         self.view.setMarkdown("\n\n".join(parts) or INTRO)

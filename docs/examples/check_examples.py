@@ -4,9 +4,11 @@ Not part of the test suite: it needs a model that can call tools, named by
 talkpipe's configured default (``TALKPIPE_DEFAULT_MODEL_SOURCE`` /
 ``TALKPIPE_DEFAULT_MODEL_NAME``). Every example is taken from the page as
 written. A ChatterLang or Python example is run, and its output checked. A
-pane example is typed into a real, offscreen Composer, and the workflow the
-agent builds must have no problems, build, and print what the page says when
-it is run. ::
+pane example is typed into a real, offscreen Composer. The workflow the
+agent builds is run as the user would run it, a run that fails is sent to
+the agent with the pane's Send run to agent button (twice at most), and the
+workflow must then have no problems, build, and print what the page says
+when it is run. ::
 
     python docs/examples/check_examples.py --repeat 20
     python docs/examples/check_examples.py --only pane --repeat 5
@@ -293,9 +295,6 @@ class Pane:
         self.window = MainWindow()
         self.window.confirm_discard = False
         self.pane = composer.plugin(self.window.composer)
-        # as a user who answered "Always allow" when the agent asked to run
-        settings = self.pane.agent_settings
-        settings.test_runs.setCurrentIndex(settings.test_runs.findData("always"))
         self.build_report = composer.build_report
         # a run that asks the user something would wait for an answer no one
         # gives: refuse it, and fail the example (none of them asks anything)
@@ -333,13 +332,31 @@ class Pane:
 
     def ask(self, message: str, timeout: float = 400) -> None:
         self.pane.send(message)
+        self.wait(lambda: self.pane.busy, "the agent did not answer", timeout)
+
+    def wait(self, going: Callable[[], bool], what: str, timeout: float) -> None:
         deadline = time.monotonic() + timeout
-        while self.pane.busy:
+        while going():
             if time.monotonic() > deadline:
-                raise TimeoutError("the agent did not answer")
+                raise TimeoutError(what)
             self.app.processEvents()
             time.sleep(0.01)
         self.app.processEvents()
+
+    def run_and_send_failures(self, rounds: int = 2, timeout: float = 400) -> None:
+        """Press Run, as the user does once the agent has answered; while the
+        run fails, send it to the agent with the pane's button and run what
+        it makes of it."""
+        composer = self.window.composer
+        for _ in range(rounds + 1):
+            if composer.problems() or not composer.steps():
+                return
+            composer.run()
+            self.wait(composer.is_running, "the run did not end", timeout)
+            if self.pane.run_button.isHidden():
+                return
+            self.pane.send_run()
+            self.wait(lambda: self.pane.busy, "the agent did not answer", timeout)
 
     def transcript(self, last: int = 30) -> str:
         return "\n".join(f"[{r}] {t[:300]}" for r, t in self.pane.transcript[-last:])
@@ -354,6 +371,7 @@ def check_scenario(pane: Pane, name: str, typed: dict[str, str]) -> tuple[bool, 
     scripts = []
     for example, wanted in SCENARIOS[name]:
         pane.ask(typed[example])
+        pane.run_and_send_failures()
         script = composer.script()
         scripts.append(script)
         failures = [f"problems: {p}" for p in composer.problems()]

@@ -214,11 +214,12 @@ the box at the bottom and press Enter. The agent's steps scroll by as it
 works, and the canvas changes as it edits. Every change can be undone
 with Edit ▸ Undo.
 
-Once the workflow builds, the agent asks to run it, so that it can check
-the output against your request and fix what is wrong. Answer **Run**,
-or **Always allow** to stop the asking (Agent settings ▸ Test runs
-changes it back). The run shows in the Output tab, as if you had pressed
-**Run**.
+The agent builds the workflow and checks that every step can be
+created. It does not run it: press **Run** yourself, and the output
+shows in the Output tab. If the run fails, the chat says so and a **Send
+run to agent** button appears; one click gives the agent the run's
+errors and asks it to fix them. Whatever the run printed also goes with
+your next message, so you can say what is wrong with it without pasting.
 
 ### 1. Count the words in each note
 
@@ -239,7 +240,7 @@ INPUT FROM echo[data="docs/examples/notes/*.md"]
 | print
 ```
 
-The agent's test run, or your **Run**, prints:
+**Run** prints:
 
 ```
 health.md: 27 words
@@ -388,8 +389,9 @@ pane itself runs on.
 `docs/examples/check_examples.py` runs every example on this page
 against a live model, as written here. Each ChatterLang and Python
 example is run by itself. Each pane example is typed into a real
-(offscreen) Composer, with test runs allowed, and the workflow it builds
-is then run. The script
+(offscreen) Composer; the workflow it builds is run as you would run
+it, and a run that fails is sent back with **Send run to agent**. The
+script
 checks every answer: the numbers and names above, and for the pane, that
 the workflow builds without problems and prints what it should.
 

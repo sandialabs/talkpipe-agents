@@ -7,19 +7,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- The Composer's Agent pane no longer lets "it builds" pass for "it
-  works". An agent that answers after changing the workflow without
-  running that version, or after a test run that failed, is sent back
-  once to run and fix it; if the workflow is still unchecked, its answer
-  ends with a note saying that it was not test-run or that the last run
-  failed. Nothing is added when test runs are set to Never or the user
-  declined the run.
+- **The Composer's Agent pane no longer runs the workflow.** The
+  `test_run` tool, the Test runs setting and its dialog (all new in
+  0.5.0a1) are removed: a run can write and delete files or send mail,
+  so it happens only when the user presses Run. The pane passes the
+  result to the agent instead. A run that fails is announced in the
+  chat with a **Send run to agent** button, which sends the run's errors
+  and the end of its output and asks for a fix; and whatever the last
+  run printed goes with the user's next message, once. `get_output` now
+  shows the error lines of a long output before its end.
+  `workflow_tools` loses its `permit_run` parameter.
+- An answer that changed the workflow ends with a note that it has not
+  been run, and an answer to a failed run that left the workflow as it
+  was ends with a note that the run will fail again.
 - The agent's instructions now say that a workflow that builds is not
   shown to work, that it must say so when it cannot do what was asked
   instead of building something else, that `listFiles` emits path
   strings and a `lambda` cannot touch the file system, and that a
   question to the user is asked with `askFile`, `askText`, `askUrl` or
-  `askChoice` rather than `prompt`.
+  `askChoice` rather than `prompt`. They tell the agent that it cannot
+  run the workflow, never to say that it works, and to fix the cause a
+  run shows.
 
 ## 0.5.0a1 (2026-12-13)
 
