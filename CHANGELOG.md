@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.5.0a2 (2026-12-14)
+
 ### Changed
 
 - **The Composer's Agent pane no longer runs the workflow.** The
