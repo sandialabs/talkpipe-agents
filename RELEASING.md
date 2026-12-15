@@ -146,7 +146,20 @@ its own, and the preparation starts again afterwards.
    script: start `chatterlang_composer`, open the **Agent** tab, ask for
    one of the workflows on `docs/examples.md` and press **Run**.
 2. **Wait for CI** on the merge commit to pass.
-3. **Tag** the merge commit on the release branch and push the tag:
+3. **Push to GitHub and resolve any CI/CD issues.** Push the release
+   branch and wait for CI there; it runs jobs the self-hosted server skips
+   (CodeQL). Nothing copies commits between the two hosts (`github` here is
+   a remote for `https://github.com/sandialabs/talkpipe-agents`; see
+   [GitHub setup](#github-setup-once) for the first push). A fix goes
+   through a merge request like any other change, and steps 2 and 3 repeat
+   on the new commit, so the tag lands on a commit that passes on both
+   hosts.
+
+   ```bash
+   git push github main
+   ```
+
+4. **Tag** the merge commit on the release branch and push the tag:
 
    ```bash
    git checkout main && git pull
@@ -165,25 +178,20 @@ its own, and the preparation starts again afterwards.
    install from PyPI, set the repository Actions variable
    `PUBLISH_REGISTRY` to `false`; the job is then skipped and nothing
    else changes.
-4. **Advance `stable`**, for a final release only:
+5. **Advance `stable`**, for a final release only:
 
    ```bash
    git push origin vX.Y.Z^{commit}:stable
    ```
 
-5. **Push to GitHub**: the release branch, the tag and, for a final
-   release, `stable`. Nothing copies commits between the two hosts
-   (`github` here is a remote for
-   `https://github.com/sandialabs/talkpipe-agents`; see [GitHub
-   setup](#github-setup-once) for the first push). Wait for CI to pass
-   there.
+6. **Push the tag to GitHub** and, for a final release, `stable`:
 
    ```bash
-   git push github main vX.Y.Z
+   git push github vX.Y.Z
    git push github vX.Y.Z^{commit}:stable   # final releases only
    ```
 
-6. **Publish a release** for the tag on
+7. **Publish a release** for the tag on
    [GitHub](https://github.com/sandialabs/talkpipe-agents) (*Releases →
    Draft a new release*), marking alphas, betas and release candidates as
    pre-releases. The `release: published` trigger runs `publish-package`,
@@ -195,9 +203,18 @@ its own, and the preparation starts again afterwards.
    self-hosted server is a record only. `publish-package` also ignores any
    tag that does not start with `v`, so a stray publish cannot upload to
    PyPI.
-7. **Verify** with a fresh environment: `pip install talkpipe-agents==X.Y.Z`,
-   `python -c "import talkpipe_agents; print(talkpipe_agents.__version__)"`.
-8. **Close** the release issue.
+8. **Verify** with a fresh install. The package has no commands of its
+   own, so install it alongside talkpipe, adding `--prerelease allow` for
+   an alpha, beta or release candidate:
+
+   ```bash
+   uv tool install "talkpipe[all]" --with "talkpipe-agents==X.Y.Z"
+   uv tool list --show-with
+   ```
+
+   The list should show `talkpipe-agents==X.Y.Z` beside talkpipe, and
+   `talkpipe_plugins --list` should show `agents` as loaded.
+9. **Close** the release issue.
 
 Nothing is bumped afterwards; the next commit on `main` reports itself as
 `X.Y.(Z+1).devN` automatically.
@@ -243,7 +260,7 @@ A hotfix differs from the steps above in these points and no others:
    evidence is the push run of the `chore/**` branch.
 5. **Merge, tag, publish.** Only then is `stable` advanced, to the same
    commit on both hosts. The tag goes on that commit on `stable` rather than
-   on `main`, and the GitHub release is published as in publication step 6.
+   on `main`, and the GitHub release is published as in publication step 7.
 6. **Afterwards**, as part of the same hotfix, the agent merges `stable`
    back into `main` through a merge request on Gitea, so `main` carries
    the tag and the floors. When CI passes on the merged `main` there, it

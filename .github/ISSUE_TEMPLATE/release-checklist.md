@@ -40,8 +40,9 @@ does not tag, push tags, move `stable` or publish.
 
 - [ ] Report and merge request reviewed; merge request merged
 - [ ] CI green on the merge commit
+- [ ] Push to GitHub and resolve any CI/CD issues
 - [ ] Tag created and pushed; `publish-registry` finished
 - [ ] Final release only: `stable` advanced to the tag
-- [ ] Branch, tag (and `stable`) pushed to GitHub; everything passes there
+- [ ] Tag (and `stable`) pushed to GitHub
 - [ ] Release created on GitHub (marked as a pre-release unless final); `publish-package` finished
-- [ ] `pip install talkpipe-agents==X.Y.Z` in a fresh environment reports the version
+- [ ] `uv tool install "talkpipe[all]" --with "talkpipe-agents==X.Y.Z" [--prerelease allow]` installs the version
