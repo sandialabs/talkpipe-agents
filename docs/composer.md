@@ -98,7 +98,8 @@ The agent works with the same Composer the user does:
   matches of the other, so a search for a segment does not hide the
   source that does the job.
 - `list_recipes` and `get_recipe` read the Composer's recipes, the
-  starter workflows of its Recipes tab. Before it builds a kind of
+  starter workflows of its Recipes tab: the built-in ones and those
+  that plugins and installed packages add. Before it builds a kind of
   workflow for the first time in a chat, the agent looks for a recipe
   that is close enough to the request and adapts it; when none is, it
   works the steps out from the components. A recipe that needs a

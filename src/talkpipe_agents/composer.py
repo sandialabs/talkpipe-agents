@@ -679,26 +679,25 @@ def workflow_tools(
             source, kind, chat_model() if chat_model is not None else None
         )
 
-    def lacking(recipe: Any) -> str:
+    def lacking(recipe: dict[str, Any]) -> str:
         """A note on the components of ``recipe`` that this install lacks."""
-        from talkpipe.app.composer.builtin.recipes import missing_components
-
-        missing = missing_components(
-            recipe, lambda name, kind: composer.component(name, kind) is not None
-        )
-        if not missing:
+        if not recipe["missing"]:
             return ""
-        names = ", ".join(name for _, name in missing)
+        names = ", ".join(recipe["missing"])
         return f" (Not usable as it is: this install has no {names}.)"
 
     @tool
     def list_recipes() -> str:
-        """The Composer's recipes, one per line as "name: what it does".
+        """The Composer's recipes, built in and added by plugins and
+        packages, one per line as "name: what it does".
         Each is a working ChatterLang workflow to start from; get_recipe
         gives its script."""
         return on_ui(
             lambda: (
-                "\n".join(f"{r.name}: {r.summary}{lacking(r)}" for r in recipes())
+                "\n".join(
+                    f"{r['name']}: {r['summary']}{lacking(r)}"
+                    for r in composer.recipes()
+                )
                 or "This Composer has no recipes."
             )
         )
@@ -714,9 +713,9 @@ def workflow_tools(
         wanted = name.strip().lower()
 
         def read() -> str:
-            for recipe in recipes():
-                if recipe.name.lower() == wanted:
-                    return f"{recipe.summary}{lacking(recipe)}\n\n{recipe.script}"
+            for recipe in composer.recipes():
+                if recipe["name"].lower() == wanted:
+                    return f"{recipe['summary']}{lacking(recipe)}\n\n{recipe['script']}"
             return f"There is no recipe called {name!r}; list_recipes gives the names."
 
         return on_ui(read)
@@ -742,16 +741,6 @@ def workflow_tools(
         list_agent_tools,
         get_output,
     ]
-
-
-def recipes() -> list[Any]:
-    """The Composer's recipes (each has a name, a summary and a script), or
-    none when this talkpipe has no Recipes tab."""
-    try:
-        from talkpipe.app.composer.builtin.recipes import RECIPES
-    except ImportError:
-        return []
-    return list(RECIPES)
 
 
 def default_models(own: tuple[str, str] | None = None) -> str:

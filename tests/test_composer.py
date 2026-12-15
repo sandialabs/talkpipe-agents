@@ -490,14 +490,15 @@ def test_the_agent_can_read_the_composer_recipes(window):
     assert "call list_recipes" in agent_pane.system_prompt()
 
 
-def test_a_recipe_whose_components_are_missing_says_so(window, monkeypatch):
-    from talkpipe.app.composer.builtin.recipes import Recipe
-
-    recipe = Recipe("Odd", "Uses a step nobody has.", "| noSuchSegment | print")
-    monkeypatch.setattr(agent_pane, "recipes", lambda: [recipe])
+def test_a_recipe_a_plugin_added_is_read_and_says_what_is_missing(window):
+    window.composer.add_recipe(
+        "Odd", "Uses a step nobody has.", "| noSuchSegment | print"
+    )
     note = "(Not usable as it is: this install has no noSuchSegment.)"
     found = tools(window)
-    assert found["list_recipes"]() == f"Odd: Uses a step nobody has. {note}"
+    assert found["list_recipes"]().splitlines()[-1] == (
+        f"Odd: Uses a step nobody has. {note}"
+    )
     assert note in found["get_recipe"](name="Odd")
 
 

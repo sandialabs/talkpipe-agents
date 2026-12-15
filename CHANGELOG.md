@@ -35,6 +35,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `askChoice` rather than `prompt`. They tell the agent that it cannot
   run the workflow, never to say that it works, and to fix the cause a
   run shows.
+- talkpipe 1.5.0a7 is now the lowest talkpipe this works with
+  (`talkpipe>=1.5.0a7`, for the dependency and the `composer` extra; it
+  was 1.5.0a6).
+- The Agent pane's `list_recipes` and `get_recipe` read the recipes that
+  Composer plugins and installed packages add, as well as the built-in
+  ones, through the plugin API that talkpipe 1.5.0a7 added.
 
 ## 0.5.0a1 (2026-12-13)
 
