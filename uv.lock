@@ -988,6 +988,15 @@ wheels = [
 ]
 
 [[package]]
+name = "et-xmlfile"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d3/38/af70d7ab1ae9d4da450eeec1fa3918940a5fafb9055e934af8d6eb0c2313/et_xmlfile-2.0.0.tar.gz", hash = "sha256:dab3f4764309081ce75662649be815c4c9081e88f0837825f90fd28317d4da54", size = 17234, upload-time = "2024-10-25T17:25:40.039Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl", hash = "sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa", size = 18059, upload-time = "2024-10-25T17:25:39.051Z" },
+]
+
+[[package]]
 name = "fastapi"
 version = "0.141.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2704,6 +2713,18 @@ wheels = [
 ]
 
 [[package]]
+name = "openpyxl"
+version = "3.1.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "et-xmlfile" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3d/f9/88d94a75de065ea32619465d2f77b29a0469500e99012523b91cc4141cd1/openpyxl-3.1.5.tar.gz", hash = "sha256:cf0e3cf56142039133628b5acffe8ef0c12bc902d2aadd3e0fe5878dc08d1050", size = 186464, upload-time = "2024-06-28T14:03:44.161Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl", hash = "sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2", size = 250910, upload-time = "2024-06-28T14:03:41.161Z" },
+]
+
+[[package]]
 name = "opentelemetry-api"
 version = "1.45.2"
 source = { registry = "https://pypi.org/simple" }
@@ -3336,6 +3357,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/64/61/bbb877abbb6ee8222648ef284b9936d4c164d64530a702e009d15c9dfe11/pymongo-4.18.3-cp314-cp314t-win32.whl", hash = "sha256:89df07473db610b6aa1c7a3ac9bcc80dd50b088f85c00657435895216230c071", size = 819185, upload-time = "2026-10-08T19:43:40.188Z" },
     { url = "https://files.pythonhosted.org/packages/cc/e9/dead464714489d234f03ec007ba57b83c2ae4fa8b82e71bb83c689409ddc/pymongo-4.18.3-cp314-cp314t-win_amd64.whl", hash = "sha256:25d43632506dc98598ac1e45018ae18cb88137035df954bac04b5a700417521f", size = 827906, upload-time = "2026-10-08T19:43:42.451Z" },
     { url = "https://files.pythonhosted.org/packages/f8/4a/1f2a5230bda2a1a3fb94457bceb9ea3919be40666da32fddb4d64e9a7fd6/pymongo-4.18.3-cp314-cp314t-win_arm64.whl", hash = "sha256:4214355fae9e12f99c288662720123002944ba7fa186ea62f431e37842380c4f", size = 820082, upload-time = "2026-10-08T19:43:44.459Z" },
+]
+
+[[package]]
+name = "pypdf"
+version = "7.4.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/eb/29d0fc2724ebf0d78be78e6d3f48b2eb3bb44440136b666a0becc2ce99b9/pypdf-7.4.2.tar.gz", hash = "sha256:f1051628b0743fbbb547b7d2a2cfac8a66dafd038605502b8a0f5fd815ce9f59", size = 7301874, upload-time = "2026-12-19T09:25:11.256Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl", hash = "sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7", size = 441183, upload-time = "2026-12-19T09:25:08.781Z" },
 ]
 
 [[package]]
@@ -4532,7 +4562,7 @@ openai = [
 
 [[package]]
 name = "talkpipe"
-version = "1.5.0a7"
+version = "1.5.0b1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -4561,13 +4591,16 @@ dependencies = [
     { name = "websockets" },
     { name = "whoosh" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bc/c7/bcc63027cdd24004da3845940cec1166e59d6a87bbc68be10a1ea9abe0f9/talkpipe-1.5.0a7.tar.gz", hash = "sha256:6b395d56b0fb29d86306f4b85b84603648c1f093c4ff3b06ade213f8c30a3c13", size = 29905058, upload-time = "2026-12-15T03:37:33.324Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d8/34/1517372a53870a6427ce1b7c68423df0910a15405fb87c0ad3b6314e2db6/talkpipe-1.5.0b1.tar.gz", hash = "sha256:e81bb001cf30d5e6fd3b614edc46999a443e753d4f5e3d6fda450ff8850ae0bc", size = 30836148, upload-time = "2026-12-27T14:09:01.979Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/15/34/c80f3121fb2e7204860f1e26de785d52ce491105965400a04590bb9b08af/talkpipe-1.5.0a7-py3-none-any.whl", hash = "sha256:1901b195b632e20cb4b4ca6cd96ab9718adc254c1b60c3fa9513fd1db7e6ba90", size = 803343, upload-time = "2026-12-15T03:37:31.515Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/f2/df5a33afdeae185f35768f6c17a37e2063a78e8aca1cffb221ccac863d9b/talkpipe-1.5.0b1-py3-none-any.whl", hash = "sha256:0363ccabfc16df79001bcf0c1d353f514d002aa6be0d860ba864052999c6dde2", size = 938372, upload-time = "2026-12-27T14:09:00.206Z" },
 ]
 
 [package.optional-dependencies]
 composer = [
+    { name = "ollama" },
+    { name = "openpyxl" },
+    { name = "pypdf" },
     { name = "pyside6", version = "6.11.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "pyside6", version = "6.12.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
@@ -4648,8 +4681,8 @@ requires-dist = [
     { name = "strands-agents", extras = ["litellm"], marker = "extra == 'litellm'" },
     { name = "strands-agents", extras = ["ollama"], specifier = ">=1.50" },
     { name = "strands-agents", extras = ["openai"], marker = "extra == 'openai'" },
-    { name = "talkpipe", specifier = ">=1.5.0a7" },
-    { name = "talkpipe", extras = ["composer"], marker = "extra == 'composer'", specifier = ">=1.5.0a7" },
+    { name = "talkpipe", specifier = ">=1.5.0b1" },
+    { name = "talkpipe", extras = ["composer"], marker = "extra == 'composer'", specifier = ">=1.5.0b1" },
     { name = "urllib3", specifier = ">=2.8.0" },
     { name = "virtualenv", specifier = ">=21.14.7" },
 ]

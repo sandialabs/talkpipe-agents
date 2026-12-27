@@ -50,7 +50,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from strands import tool
-from talkpipe.app.composer.api import Composer, WorkflowError
+from talkpipe.app.composer.api import Composer, Recipe, WorkflowError
 from talkpipe.llm.model_listing import KINDS
 from talkpipe.llm.model_listing import list_models as listing
 from talkpipe.util.config import get_config
@@ -64,6 +64,7 @@ from talkpipe.util.constants import (
 from .chat import AgentChat
 from .models import agent_model_sources
 from .models import model_params as parse_model_params
+from .recipes import AGENT_RECIPES
 
 _T = TypeVar("_T")
 
@@ -75,6 +76,18 @@ MAX_TURNS = 30
 MAX_LISTED = 60
 #: How much of a run's output the agent is shown, from the end.
 MAX_OUTPUT = 4000
+#: The most items ``get_items`` shows of a step.
+MAX_ITEMS = 10
+#: Who the user is told wrote a step the agent keeps.
+STEP_AUTHOR = "The Agent pane"
+#: What starts a request sent with *Send to Agent* in the Composer's
+#: *Ask your AI assistant for a step*.
+WRITE_STEP = (
+    "Write the step this request asks for and call keep_my_step with the "
+    "Python file: that shows it to me and adds it to My steps. Do not answer "
+    "with the code instead, and do not put the step in the workflow unless I "
+    "ask. Then tell me its name in one sentence. The request:\n\n"
+)
 
 #: What ``build_report`` says of a workflow with no steps.
 EMPTY = "The workflow is empty."
@@ -95,9 +108,11 @@ How to work:
 - Use the values the user gave (a folder, a question, a number) as parameters. Do not add steps that ask the user something when it runs unless the user asks for that. When they do, use the sources made for it: askFile (directory=True for a folder), askText, askUrl, askChoice. Each asks once, with a dialog. prompt is for a workflow that takes line after line: it keeps asking until the user ends the input, and a pipeline written after it does not start before that.
 - You cannot run the workflow; only the user can, with the Run button. When they have, the Composer tells you how the run ended and what it printed, in a note before their message; get_output shows the same. Fix the cause the run shows (the step named in the error, the item it failed on) instead of working around it, and do not answer a failed run without changing the workflow unless you say plainly why you cannot fix it.
 - "It builds" means only that every step can be created. It does not mean the workflow works: an expression that fails on the real items, a file that cannot be read and a filter that drops everything all build. Never tell the user a workflow works, or what it will print, unless a run of this version showed it. After a change, say that it builds and has not been run, and ask the user to press Run.
-- Do what was asked, or say that you cannot. When no component does what the user asked, tell them so and offer the nearest thing; never quietly build something else in its place (the length of a file's text where they asked for its size, some kinds of file where they asked for all).
+- Do what was asked, or say that you cannot. When no component does what the user asked, tell them so, and offer the nearest thing or to write a step of their own; never quietly build something else in its place (the length of a file's text where they asked for its size, some kinds of file where they asked for all).
+- A step of the user's own: when they ask for one, or agree to your offer, call how_to_write_a_step (with after= the step it will follow, so you see the fields it receives), write the Python file exactly to that form, and give it to keep_my_step. The user is shown the code and decides; if keep_my_step says it was not kept, fix what it says or tell the user they declined. A kept step is one of My steps (get_workflow lists them) and goes in with add_step like any component. Prefer an existing component, or a lambda for a one-line change.
 - listFiles emits each path as a string, not a path object, so item.stat() and item.name fail on it. A lambda has no modules (no os, no pathlib, no re) and cannot touch the file system, so it cannot get a file's size or date or whether it exists; only a component can (find one: fileInfo, where it is installed, gives a file's size and date).
 - Look before you change: call get_workflow to see the steps, their ids, parameters, what each receives and emits, and the problems the Composer found.
+- After a run, get_items shows the first items a step really passed on, if the user allows it in Agent settings; use it to see which fields exist before you use them further on. If it is not allowed, work from what get_workflow says each step emits and do not ask the user to allow it unless you cannot go on without it.
 - Use only components that exist. Find them with find_components and read describe_component before using one; never invent a component or a parameter name. fits_after lists the segments that can follow a step.
 - When no component does a small transformation, lambda[expression="..."] applies a Python expression to each item (the item is called item; a dictionary's keys are also variables), e.g. lambda[expression="item.upper()"]. Items from file readers and many other segments are objects, not dictionaries, so item['content'] fails on them: to work on one field, give lambda field= and use item for that field's value, which works for both, e.g. lambda[field="content", expression="len(item.split())", set_as="words"]. To put several fields on one line, use fillTemplate, e.g. fillTemplate[template="{title}: {summary}"], not a lambda that indexes the item. For safety lambda refuses an expression that contains any of these letters anywhere, even inside a name or a string: import, exec, eval, compile, open, file, input, dir, vars, locals, globals, getattr, setattr, super, property, __ . So call a field "name" or "path", never "filename" or "directory". Inside a lambda use single quotes for strings and no f-strings.
 - The Composer has recipes: working starter workflows (reading files, asking a model, filling a search index and answering from it, loops, forks, ...). Before you build a kind of workflow you have not built in this chat, call list_recipes; read the closest one with get_recipe and adapt it to what the user asked, if one is close enough to the request; if none is, work the steps out from the components. A recipe shows which components go together and in what order; still give the user's own values, and choose models as described below.
@@ -377,11 +392,14 @@ def workflow_tools(
     on_ui: Callable[[Callable[[], str]], str],
     chat_model: Callable[[], tuple[str, str]] | None = None,
     runs: RunRecord | None = None,
+    read_items: Callable[[], bool] | None = None,
 ) -> list[Any]:
     """The tools the agent reads and edits the workflow with; none of them
     runs it. ``chat_model`` gives the (source, model) the agent itself runs on, which
     ``get_default_models`` names when no chat default is set. ``runs``
-    is told of each change. Each tool that touches
+    is told of each change. ``read_items`` says whether the user lets the
+    agent read the items of their last run (their data, sent to the
+    model); without it, ``get_items`` refuses. Each tool that touches
     the workflow does so on the Qt thread through ``on_ui``."""
 
     def built(said: str) -> str:
@@ -406,7 +424,9 @@ def workflow_tools(
     def get_workflow() -> str:
         """The workflow as it stands: its ChatterLang script, every step
         (id, name, kind, params, inputs, outputs, what it receives and
-        emits, its problems), the selected step and all problems."""
+        emits, its problems), the selected step, all problems, and the
+        names of the user's own steps (My steps), which add_step adds like
+        any other."""
 
         def read() -> str:
             return json.dumps(
@@ -415,6 +435,7 @@ def workflow_tools(
                     "steps": composer.steps(),
                     "selected": composer.selected(),
                     "problems": composer.problems(),
+                    "my_steps": composer.my_steps(),
                 },
                 indent=1,
                 default=str,
@@ -490,17 +511,24 @@ def workflow_tools(
 
         def read() -> str:
             composer.step(step_id)  # raises for an unknown step
-            fits = composer.fits_after(step_id)
+            fits = sorted(
+                (name, fit)
+                for name, fit in composer.fits_after(step_id).items()
+                if fit["status"] in ("yes", "possible")
+            )
+            # Every fit is listed: a cut-off alphabetical list hid print.
+            # Those that fit as they are go by name, the rest in full.
+            plain = [n for n, f in fits if f["status"] == "yes" and not f["params"]]
             lines = [
                 f"{name}: {fit['status']}"
                 + (f", with {json.dumps(fit['params'])}" if fit["params"] else "")
                 + (f", emits {fit['emits']}" if fit["emits"] else "")
-                for name, fit in sorted(fits.items())
-                if fit["status"] in ("yes", "possible")
+                for name, fit in fits
+                if name not in plain
             ]
-            return (
-                "\n".join(lines[:MAX_LISTED]) or "talkpipe cannot say what fits there."
-            )
+            if plain:
+                lines.insert(0, "Fit as they are: " + ", ".join(plain))
+            return "\n".join(lines) or "talkpipe cannot say what fits there."
 
         return on_ui(read)
 
@@ -647,6 +675,69 @@ def workflow_tools(
         return on_ui(lambda: run_excerpt(composer.output()) or "Nothing has run yet.")
 
     @tool
+    def get_items(step_id: str, limit: int = 5) -> str:
+        """What a step passed on in the user's last run: how many items, the
+        first few (each as its fields), the error that stopped it, what it
+        warned about, and whether the workflow has changed since. Use it to
+        see the fields a step really emits before using them further on.
+        Only when the user allows it in Agent settings: the items are their
+        data.
+
+        Args:
+            step_id: The step's id, such as "n3".
+            limit: How many items to show, at most 10.
+        """
+
+        def read() -> str:
+            # asked here, on the Qt thread, where the setting's box lives
+            if read_items is None or not read_items():
+                return (
+                    "The user has not let you read the items of their runs "
+                    "(Agent settings: Let the agent read the items of the last "
+                    "run). Work from what get_workflow says each step emits, or "
+                    "ask the user what the items look like."
+                )
+            seen = composer.items(step_id, max(1, min(limit, MAX_ITEMS)))
+            if seen is None:
+                return f"{step_id} has not run yet: the user runs the workflow."
+            return json.dumps(seen, indent=1, default=str)
+
+        return on_ui(read)
+
+    @tool
+    def how_to_write_a_step(wanted: str, after: str = "") -> str:
+        """How to write a step of your own when no component does what is
+        needed: the form of the Python file, its rules, and the fields of
+        the items the step will receive. Write the file to the letter of
+        this, then give it to keep_my_step.
+
+        Args:
+            wanted: What the step should do, in a sentence.
+            after: The id of the step it will follow, if any (its fields
+                are then included).
+        """
+        return on_ui(lambda: composer.step_request(wanted, after or None))
+
+    @tool
+    def keep_my_step(code: str) -> str:
+        """Add a step you wrote, as how_to_write_a_step describes, to the
+        user's own steps (My steps). The user is shown the code and decides;
+        once kept, add it to the workflow with add_step like any component.
+
+        Args:
+            code: The step's Python file (text around it is left out).
+        """
+
+        def keep() -> str:
+            try:
+                name = composer.add_my_step(code, STEP_AUTHOR)
+            except WorkflowError as e:
+                return f"Not kept: {e}"
+            return f"Kept as {name}, one of My steps. Put it in with add_step."
+
+        return on_ui(keep)
+
+    @tool
     def get_default_models() -> str:
         """The chat model and the embedding model the user has configured as
         defaults, each with its source, or that none is set. A step whose
@@ -740,6 +831,9 @@ def workflow_tools(
         check_workflow,
         list_agent_tools,
         get_output,
+        get_items,
+        how_to_write_a_step,
+        keep_my_step,
     ]
 
 
@@ -935,6 +1029,12 @@ class AgentSettings(QWidget):
         self.summarizing.setToolTip(
             "Have the model summarize old messages instead of dropping them"
         )
+        self.read_items = QCheckBox("Let the agent read the items of the last run")
+        self.read_items.setToolTip(
+            "Off: the agent sees the workflow and what each step declares, not "
+            "your data. On: it can read the first items each step passed on in "
+            "your last run, which sends them to the model"
+        )
         self.instructions = QPlainTextEdit()
         self.instructions.setPlaceholderText(
             'Extra instructions for the agent, e.g. "Prefer local models."'
@@ -959,6 +1059,7 @@ class AgentSettings(QWidget):
         form.addRow("Time", self.max_seconds)
         form.addRow("Tokens", self.max_total_tokens)
         form.addRow(self.summarizing)
+        form.addRow(self.read_items)
         form.addRow(self.instructions)
         form.addRow(self.error)
         form.addRow(restore)
@@ -976,6 +1077,7 @@ class AgentSettings(QWidget):
         for box in (self.max_turns, self.max_seconds, self.max_total_tokens):
             box.valueChanged.connect(self._save)
         self.summarizing.toggled.connect(self._save)
+        self.read_items.toggled.connect(self._save)
         self.instructions.textChanged.connect(self._save)
 
     # -- remembering -------------------------------------------------------
@@ -992,6 +1094,7 @@ class AgentSettings(QWidget):
         self.max_seconds.setValue(int(self._value("max_seconds", 0)))
         self.max_total_tokens.setValue(int(self._value("max_total_tokens", 0)))
         self.summarizing.setChecked(str(self._value("summarizing", "false")) == "true")
+        self.read_items.setChecked(str(self._value("read_items", "false")) == "true")
         self.instructions.setPlainText(str(self._value("instructions")))
 
     def _save(self) -> None:
@@ -1006,6 +1109,7 @@ class AgentSettings(QWidget):
         store.setValue(
             "summarizing", "true" if self.summarizing.isChecked() else "false"
         )
+        store.setValue("read_items", "true" if self.read_items.isChecked() else "false")
         store.setValue("instructions", self.instructions.toPlainText().strip())
         self.refresh()
         self.changed.emit()
@@ -1018,6 +1122,7 @@ class AgentSettings(QWidget):
         self.max_seconds.setValue(0)
         self.max_total_tokens.setValue(0)
         self.summarizing.setChecked(False)
+        self.read_items.setChecked(False)
         self.instructions.clear()
 
     # -- what the settings give --------------------------------------------
@@ -1144,6 +1249,8 @@ class AgentPane(QWidget):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         self.chat: AgentChat | None = None
+        #: The dock the pane is in, once the plugin has added it.
+        self.dock: Any = None
         #: The options the current chat was made with.
         self._chat_options: dict[str, Any] = {}
         #: Each conversation's number: a late answer to an earlier one is dropped.
@@ -1254,6 +1361,7 @@ class AgentPane(QWidget):
                     options.get("model") or _configured(TALKPIPE_MODEL_NAME),
                 ),
                 self.runs,
+                read_items=self.agent_settings.read_items.isChecked,
             ),
             progress=lambda line: self._progress.emit(conversation, line),
             **options,
@@ -1282,6 +1390,20 @@ class AgentPane(QWidget):
             self.transcript.append(("run", said))
             self.run_button.show()
             self._render()
+
+    def write_step(self, request: str) -> None:
+        """*Send to Agent* in the Composer's *Ask your AI assistant for a
+        step*: the request goes to the agent as a message, and the agent
+        keeps the step it writes with ``keep_my_step``, which shows the user
+        the code first."""
+        if self.dock is not None:
+            self.dock.raise_()  # the pane may be a tab behind another
+        if self.busy:
+            said = "The agent is still working: send the request again when it has answered."
+            self.transcript.append(("error", said))
+            self._render()
+            return
+        self.send(WRITE_STEP + request)
 
     def send_run(self) -> None:
         """Send the failed run to the agent, asking it to fix what it shows."""
@@ -1405,11 +1527,26 @@ class AgentPane(QWidget):
         return super().close()
 
 
+#: The ``talkpipe.composer.recipes`` entry point: this package's recipes,
+#: listed in the Recipes tab after the built-in ones (and read by the
+#: Agent pane's ``list_recipes``, so the agent adapts them too).
+RECIPES: tuple[Recipe, ...] = tuple(Recipe(*recipe) for recipe in AGENT_RECIPES)
+
+
 def plugin(composer: Composer) -> AgentPane:
     """The ``talkpipe.composer.plugins`` entry point: add the Agent pane."""
     pane = AgentPane(composer)
-    composer.add_pane(TITLE, pane)  # a tab beside Selected step, not in front
+    pane.dock = composer.add_pane(TITLE, pane)  # beside Selected step, not in front
+    # Send to Agent, in the Composer's Ask your AI assistant for a step
+    composer.add_assistant(TITLE, pane.write_step)
     return pane
 
 
-__all__ = ["AgentPane", "AgentSettings", "plugin", "system_prompt", "workflow_tools"]
+__all__ = [
+    "RECIPES",
+    "AgentPane",
+    "AgentSettings",
+    "plugin",
+    "system_prompt",
+    "workflow_tools",
+]

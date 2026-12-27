@@ -35,6 +35,7 @@ from talkpipe.chatterlang.compiler import compile as compile_script
 from talkpipe.chatterlang.registry import register_segment
 from talkpipe.pipe.core import AbstractSegment
 
+from .declared import declare_category
 from .findings import finding_tool
 from .tools import register_agent_tool
 
@@ -80,6 +81,11 @@ def make_script_tool(
 
 
 @register_segment("scriptTool")
+@declare_category(
+    "model",
+    title="Make a script a tool for an agent",
+    words="agent tool define register chatterlang",
+)
 class ScriptTool(AbstractSegment):
     """Define a chatterlang script as an agent tool and register it by
     name. Registration happens when the segment is constructed — at
@@ -148,6 +154,11 @@ def make_finding_tool(
 
 
 @register_segment("findingTool")
+@declare_category(
+    "model",
+    title="Make a script a finding tool for an agent",
+    words="agent tool findings search evidence define register",
+)
 class FindingTool(AbstractSegment):
     """Define a chatterlang script as a finding tool and register it by
     name: every item the script emits (a string, a dict with

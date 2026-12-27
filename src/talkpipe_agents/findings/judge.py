@@ -28,6 +28,7 @@ from ..declared import (
     MODEL_CONFIGURED,
     SOURCE_CONFIGURED,
     check_agent_model,
+    declare_category,
     declare_check,
 )
 from ..models import build_agent_model
@@ -325,6 +326,11 @@ class JudgementRecord(TypedDict):
 
 
 @register_segment("judgeFindings")
+@declare_category(
+    "model",
+    title="Judge findings against a question",
+    words="relevance evidence keep ignore score agent",
+)
 @declare_check(check_agent_model, depends_on=("model", "source", "model_params"))
 class FindingsJudge(AbstractSegment):
     """Have a model judge findings against a question, in one call.

@@ -21,8 +21,12 @@ def emits(name, **params):
 
 
 @pytest.mark.parametrize("name", SEGMENTS)
-def test_every_segment_declares_its_types(name):
-    assert catalog.signature_of(name).declared
+def test_every_segment_declares_its_types_and_what_it_is_for(name):
+    signature = catalog.signature_of(name)
+    assert signature.declared
+    # listed under "Ask a language model", with a title of its own
+    assert signature.category == "model"
+    assert signature.title
 
 
 def test_llm_agent_takes_text_and_emits_or_sets_the_answer():

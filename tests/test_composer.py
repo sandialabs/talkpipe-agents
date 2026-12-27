@@ -2,6 +2,7 @@
 scripted model: the real tools edit a real (offscreen) Composer window.
 Skipped without the composer extra (talkpipe 1.5 and PySide6)."""
 
+import json
 import os
 import tempfile
 import threading
@@ -16,9 +17,11 @@ pytest.importorskip("talkpipe.app.composer.api")
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 from talkpipe.app.composer import plugins
+from talkpipe.app.composer import settings as composer_settings
 from talkpipe.app.composer.ui.main_window import MainWindow
 
 from talkpipe_agents import composer as agent_pane
+from talkpipe_agents.recipes import AGENT_RECIPES
 
 SCRIPT = 'INPUT FROM echo[data="a,b"] | print'
 
@@ -64,11 +67,37 @@ def wait(pane, timeout=10.0):
     QApplication.processEvents()
 
 
-def tools(window):
+def tools(window, read_items=None):
     return {
         t.tool_name: t
-        for t in agent_pane.workflow_tools(window.composer, lambda f: f())
+        for t in agent_pane.workflow_tools(
+            window.composer, lambda f: f(), read_items=read_items
+        )
     }
+
+
+@pytest.fixture
+def my_steps(tmp_path):
+    """The steps the user keeps go to a folder of the test's own."""
+    folder = tmp_path / "my_steps"
+    composer_settings.set_my_steps_folder(folder)
+    return folder
+
+
+SHOUT = """Here is the step:
+```python
+from talkpipe.chatterlang import register_segment
+from talkpipe.pipe import segment
+
+
+@register_segment("shout_it")
+@segment()
+def shout_it(items):
+    \"\"\"Shout.\"\"\"
+    for item in items:
+        yield str(item).upper()
+```
+"""
 
 
 def test_the_plugin_adds_the_agent_pane_as_a_tab_that_is_not_in_front(window):
@@ -84,6 +113,63 @@ def test_the_plugin_adds_the_agent_pane_as_a_tab_that_is_not_in_front(window):
     QApplication.processEvents()
     assert not step.visibleRegion().isEmpty()
     assert dock.visibleRegion().isEmpty()
+
+
+def test_the_agent_writes_a_step_of_its_own_that_the_user_keeps(window, my_steps):
+    found = tools(window)
+    request = found["how_to_write_a_step"](wanted="Shout each item")
+    assert "Shout each item" in request
+    assert "@register_segment" in request
+    kept = found["keep_my_step"](code=SHOUT)
+    assert "shout_it" in kept
+    assert "add_step" in kept
+    assert window.composer.my_steps() == ["shout_it"]
+    assert (my_steps / "shout_it.py").exists()
+    assert json.loads(found["get_workflow"]())["my_steps"] == ["shout_it"]
+    # what the Composer refuses comes back for the agent to fix
+    assert "does not define a step" in found["keep_my_step"](code="print('hi')")
+
+
+def test_the_agent_reads_items_only_when_the_user_allows_it(window, monkeypatch):
+    window.composer.import_script(SCRIPT)
+    first = window.composer.steps()[0]["id"]
+    seen = {
+        "count": 2,
+        "items": [{"value": "a"}],
+        "failed": "",
+        "warned": [],
+        "stale": False,
+    }
+    monkeypatch.setattr(window.composer, "items", lambda step_id, limit=20: seen)
+    refused = tools(window)["get_items"](step_id=first)
+    assert "Agent settings" in refused
+    assert '"a"' not in refused
+    allowed = tools(window, read_items=lambda: True)["get_items"](step_id=first)
+    assert '"count": 2' in allowed
+    assert '"value": "a"' in allowed
+    monkeypatch.setattr(window.composer, "items", lambda step_id, limit=20: None)
+    assert "not run" in tools(window, read_items=lambda: True)["get_items"](
+        step_id=first
+    )
+
+
+def test_send_to_agent_hands_a_step_request_to_the_pane(
+    window, pane, scripted_model, my_steps
+):
+    [(name, ask)] = window.composer.assistants
+    assert name == "Agent"
+    scripted_model.call("keep_my_step", code=SHOUT).say("Kept shout_it.")
+    ask("Write a step that shouts.")
+    wait(pane)
+    said = pane.transcript[0][1]
+    assert said.startswith(agent_pane.WRITE_STEP)
+    assert said.endswith("shouts.")
+    assert window.composer.my_steps() == ["shout_it"]
+    assert not scripted_model.remaining
+    # busy with another message, the pane says so instead of dropping it
+    pane.busy = True
+    ask("Another one.")
+    assert pane.transcript[-1][0] == "error"
 
 
 def test_the_agent_writes_a_workflow(window, pane, scripted_model):
@@ -158,7 +244,8 @@ def test_reading_tools_describe_the_workflow_and_the_components(window):
     described = found["describe_component"](name="llmAgent")
     assert '"configured_by": "default_model_name"' in described
     fits = found["fits_after"](step_id=window.composer.steps()[0]["id"])
-    assert "print: yes" in fits
+    # every fit is listed, however many talkpipe has (a cut hid print)
+    assert "print" in fits.splitlines()[0].split(": ", 1)[1].split(", ")
     assert found["get_output"]() == "Nothing has run yet."
 
 
@@ -481,13 +568,25 @@ def test_the_agent_can_read_the_composer_recipes(window):
 
     found = tools(window)
     listed = found["list_recipes"]().splitlines()
-    assert len(listed) == len(RECIPES)
+    assert len(listed) == len(RECIPES)  # plugins stay out in these tests
     assert listed[0] == f"{RECIPES[0].name}: {RECIPES[0].summary}"
     recipe = found["get_recipe"](name=RECIPES[0].name.upper())  # any case
     assert recipe.endswith(RECIPES[0].script)
     assert "list_recipes gives the names" in found["get_recipe"](name="nope")
     assert not window.composer.steps()  # reading a recipe changes nothing
     assert "call list_recipes" in agent_pane.system_prompt()
+
+
+def test_the_agent_recipes_are_listed_whole_and_open_on_the_canvas(window, monkeypatch):
+    # what installed packages offer is read when the recipes are first asked
+    monkeypatch.setenv(plugins.DISABLE_VARIABLE, "0")
+    composer = window.composer
+    ours = {r["name"]: r for r in composer.recipes()[-len(AGENT_RECIPES) :]}
+    assert list(ours) == [r.name for r in AGENT_RECIPES]
+    assert all(not r["missing"] for r in ours.values())
+    for recipe in AGENT_RECIPES:
+        composer.import_script(recipe.script, replace=True)
+        assert any(s["name"] == "llmAgent" for s in composer.steps()), recipe.name
 
 
 def test_a_recipe_a_plugin_added_is_read_and_says_what_is_missing(window):

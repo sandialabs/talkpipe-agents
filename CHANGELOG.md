@@ -5,6 +5,54 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- **Recipes with an agent in them.** The package adds five starter
+  workflows to the Composer's Recipes tab through talkpipe's
+  `talkpipe.composer.recipes` entry point: answering with tools, a rule
+  of your own as a `scriptTool`, checking a web page with the findings
+  loop, searching your documents with a `findingTool` and `first_tool`,
+  and sorting tickets with `ask_user` and a table on the Dashboard. They
+  run on sample data with the models set in Edit ▸ Settings, and the
+  Agent pane reads them like the built-in ones. The scripts are plain
+  data in `talkpipe_agents.recipes` (`AGENT_RECIPES`).
+- **The Agent pane writes steps of your own.** `how_to_write_a_step`
+  gives the agent the Composer's form for a step and `keep_my_step` hands
+  the file to the Composer, which shows you the code and lets you decide;
+  a kept step is one of *My steps*, and `get_workflow` lists them. The
+  pane is also an assistant of the Composer's *Ask your AI assistant for
+  a step*: **Send to Agent** passes the request to the pane.
+- **The agent can read the items of your last run** with `get_items`,
+  when **Let the agent read the items of the last run** is ticked in
+  Agent settings. It is off by default: the items are your data, sent to
+  the model.
+- The segments declare what they are for: all four are listed under
+  *Ask a language model* in the Composer, each with a title of its own
+  ("Let an agent answer, using tools") and words to find it by.
+  `declare_category` in `talkpipe_agents.declared` sets the attribute
+  older talkpipe releases ignore.
+
+### Changed
+
+- **`ask_user` asks through talkpipe's `ask`**, so the question goes
+  wherever the run is hosted: a dialog in the Composer, a typed line in a
+  terminal. A run nobody attends is told the user is not available, as
+  before, and a user who declines (Cancel, Ctrl+D) is reported as
+  declining. A callable given to `make_ask_user` still replaces it.
+
+### Fixed
+
+- The Agent pane's `fits_after` lists every segment that fits. It cut
+  an alphabetical list at 60, so with talkpipe 1.5.0b1's new table steps
+  `print` and everything after it went unmentioned. Segments that fit as
+  they are now go by name on one line.
+
+### Dependencies
+
+- talkpipe 1.5.0b1 is now the lowest talkpipe this works with, for the
+  Composer's recipes entry point, its step-writing and item-reading
+  plugin calls, and categories.
+
 ## 0.5.0a2 (2026-12-14)
 
 ### Changed

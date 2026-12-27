@@ -2,12 +2,14 @@
 
 talkpipe 1.5 comes with the ChatterLang Composer (`chatterlang_composer`),
 a desktop app for building workflows by drag and drop. This package works
-with it in two ways: its segments tell the Composer what they take, emit
-and need, and it adds an **Agent** pane, a chat that builds and changes
-the workflow on the canvas.
+with it in three ways: its segments tell the Composer what they are for,
+what they take and emit, and what they need; it adds an **Agent** pane, a
+chat that builds and changes the workflow on the canvas and can write a
+step of your own; and it adds [recipes](#recipes) with an agent in them to
+the Recipes tab.
 
-The package requires talkpipe 1.5; the `composer` extra adds the Composer
-itself:
+The package requires talkpipe 1.5.0b1 or later; the `composer` extra adds
+the Composer itself:
 
 ```bash
 pip install "talkpipe-agents[composer]"
@@ -24,6 +26,19 @@ Composer window and its Agent pane are missing. `chatterlang_composer`
 then stops with the `pip install` that adds it.
 
 ## What the segments declare
+
+All four segments are listed in the Composer's component list under
+**Ask a language model**, each with a title that says what it does, and
+are found by the words people use for it (*agent*, *tools*, *findings*):
+
+| Segment | Listed as |
+|---|---|
+| `llmAgent` | Let an agent answer, using tools |
+| `judgeFindings` | Judge findings against a question |
+| `scriptTool` | Make a script a tool for an agent |
+| `findingTool` | Make a script a finding tool for an agent |
+
+What each takes and emits:
 
 | Segment | Takes | Emits |
 |---|---|---|
@@ -88,7 +103,8 @@ told which one, so "change this to…" works.
 The agent works with the same Composer the user does:
 
 - `get_workflow` reads the script, each step (its id, parameters, what it
-  receives and emits, its problems) and the Problems list.
+  receives and emits, its problems), the Problems list and the names of
+  your own steps (*My steps*), which it adds like any other component.
 - `find_components`, `describe_component` and `fits_after` look up what
   is installed, so it uses real components and parameters.
   `find_components` looks for the words in each component's name,
@@ -124,6 +140,19 @@ The agent works with the same Composer the user does:
   `tools=`, so a workflow with an agent in it uses the shipped tools
   instead of reinventing them.
 - `get_output` reads what your last run printed.
+- `get_items` reads the first items a step passed on in your last run,
+  so the agent sees which fields really arrive before it uses them. Those
+  are your data, so it only works when you tick **Let the agent read the
+  items of the last run** in [Agent settings](#agent-settings); otherwise
+  the agent works from what each step declares.
+- `how_to_write_a_step` and `keep_my_step` write a step of your own when
+  no component does the job: the first gives the agent the Composer's
+  form for a step (and the fields of the step it will follow), the
+  second hands the file to the Composer. You are shown the code and who
+  wrote it, and decide; a kept step is one of *My steps*, saved in your
+  steps folder, and the agent can then put it in the workflow. The agent
+  offers this rather than doing it unasked, and prefers a component or a
+  `lambda` when one will do.
 
 None of the tools runs the workflow. The agent never does: a run can
 write and delete files, send mail and change an index, so it happens
@@ -144,6 +173,19 @@ agent:
 answer that changed the workflow ends with *Not run yet*, and an answer
 to a failed run that left the workflow as it was ends with a note that
 the run will fail again.
+
+### Asking for a step
+
+The Composer puts together a request for a step that any AI assistant
+can answer: **Edit ▸ Ask an AI Assistant for a Step…**, or **Copy a
+request for your AI assistant…** when a search in the component list
+finds nothing. With this pane installed
+it has a **Send to Agent** button: the request goes to the pane as a
+message, the agent writes the step to the form the request gives and
+keeps it with `keep_my_step`, and you are shown the code before it is
+added. It is not put in the workflow unless you ask. A request holds
+some of your items only if you ticked that in the dialog. While the agent
+is answering another message, the pane says so instead.
 
 Every edit goes through the Composer's plugin API. Each one is checked
 and drawn at once, and Undo takes it back. A script that does not parse
@@ -173,6 +215,7 @@ The other fields:
 | Time | A time budget per message; once it is spent, the agent answers with what it has |
 | Tokens | A soft cap on the input and output tokens of one message |
 | Summarize the start of long conversations | Have the model summarize old messages instead of dropping them |
+| Let the agent read the items of the last run | Off by default. On, `get_items` shows the agent the first items each step passed on in your last run, which sends them to the model |
 | Extra instructions | Added to the agent's instructions, e.g. "Prefer local models" |
 
 Everything is remembered between sessions, and **Restore defaults**
@@ -184,3 +227,30 @@ the fields and in the chat, and the message is not sent.
 The pane uses `AgentChat` with these tools, so a model that handles tool
 calls well works best. Tests drive it offline with the scripted model,
 like any other agent (see [testing](testing.md)).
+
+## Recipes
+
+The package adds five recipes to the Composer's Recipes tab, after the
+built-in ones, through the `talkpipe.composer.recipes` entry point. Each
+puts `llmAgent` to work as a real workflow would, on sample data, with
+the models set in Edit ▸ Settings. Open one, run it, then change it to
+your own data. The Agent pane reads them too (`list_recipes`), so it
+adapts them when you ask for something close.
+
+| Recipe | What the agent does |
+|---|---|
+| Agent: answer with tools | answers questions with the calculator and the date tools instead of from memory, the answer set beside each question |
+| Agent: a rule of your own as a tool | `scriptTool` turns an office mileage rate into a tool; the agent calls it for every trip in a claim and adds the amounts up |
+| Agent: check a web page and keep what answers | the [findings loop](findings.md): passages of the fetched page are judged against the question, and the answer rests on the ones kept. Needs the network |
+| Agent: search your documents | `findingTool` turns a search of the index that the built-in *Index documents for search* builds into a tool; the first search uses your question, and the agent searches again in other words until the findings answer it |
+| Agent: sort tickets, asking when unsure | routes support tickets to a team, asking you with `ask_user` when a ticket could go to more than one; the results build up in a table on the Dashboard |
+
+`ask_user` puts its question wherever the run is hosted: in the Composer
+a dialog asks it, in a terminal a typed line answers it, and in a run
+nobody attends (a served workflow, a script with its input redirected)
+the agent is told you are not available and decides by itself. Press
+Cancel to decline; the agent is told that too.
+
+An application built on this package can offer recipes of its own the
+same way, in a `talkpipe.composer.recipes` entry point of its own: see
+[talkpipe's Composer guide](https://github.com/sandialabs/talkpipe/blob/main/docs/api-reference/chatterlang-composer.md#recipes-from-a-plugin-or-a-package).

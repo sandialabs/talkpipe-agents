@@ -16,6 +16,7 @@ import pytest
 from strands import tool
 from strands.types.tools import ToolContext
 from talkpipe.chatterlang import compiler
+from talkpipe.pipe import interact
 
 from talkpipe_agents import (
     AgentChat,
@@ -1040,6 +1041,34 @@ def test_think_tool_registered_and_inert(scripted_model):
 def test_ask_user_headless_default_degrades():
     # under pytest stdin is not a tty
     assert "not available" in make_ask_user()("Favorite color?")
+
+
+class _Answers(interact.InteractionHost):
+    """Answers each question with the next answer, or declines."""
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def ask(self, request):
+        self.asked.append((request.widget, request.props["label"]))
+        answer = self.answers.pop(0)
+        if answer is None:
+            raise interact.InteractionCancelled
+        return answer
+
+
+def test_ask_user_asks_through_talkpipes_host():
+    """The question goes to whatever hosts the run (a dialog in the
+    Composer, the terminal in a shell), and a declined one is reported."""
+    host = _Answers("blue", None)
+    interact.set_host(host)
+    try:
+        ask_user = make_ask_user()
+        assert ask_user("Favorite color?") == "blue"
+        assert "declined" in ask_user("Favorite number?")
+    finally:
+        interact.set_host(None)
+    assert host.asked == [("text", "Favorite color?"), ("text", "Favorite number?")]
 
 
 def test_resolve_passes_tool_objects_through():

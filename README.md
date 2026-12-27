@@ -166,9 +166,11 @@ writes it to `chatterlang_ref.html`/`chatterlang_ref.txt`, and
   answer from your own notes and use your own rules as tools, and what
   to type into the Composer's Agent pane to build and change a pipeline.
 - [In the ChatterLang Composer](docs/composer.md) — what the
-  segments declare to talkpipe 1.5's tools (types, configured model,
-  a check that tests the model), and the Agent pane that builds and
-  changes a workflow on the Composer's canvas from a chat.
+  segments declare to talkpipe 1.5's tools (what each is for, types,
+  configured model, a check that tests the model), the Agent pane that
+  builds and changes a workflow on the Composer's canvas from a chat and
+  writes steps of your own, and the recipes with an agent in them that
+  the package adds to the Recipes tab.
 - [Design](docs/design.md) — how the package is structured, the reply
   hygiene both entry points share, where Strands fits, and where the
   layer came from.

@@ -58,6 +58,7 @@ from .declared import (
     MODEL_CONFIGURED,
     SOURCE_CONFIGURED,
     check_agent_model,
+    declare_category,
     declare_check,
 )
 from .findings import (
@@ -81,6 +82,11 @@ logger = logging.getLogger(__name__)
 
 
 @register_segment("llmAgent")
+@declare_category(
+    "model",
+    title="Let an agent answer, using tools",
+    words="agent tools tool calling research plan act strands",
+)
 @declare_check(check_agent_model, depends_on=("model", "source", "model_params"))
 class LLMAgent(AbstractSegment):
     """Run each item through a tool-using agent and yield its answer.

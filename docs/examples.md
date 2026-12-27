@@ -12,6 +12,10 @@ Run them from the root of a clone of this repository, so that the
 relative path `docs/examples/notes` points at the notes, or put your own
 notes in a folder of that name.
 
+More workflows with an agent in them, on sample data that needs no files
+of your own, are in the Composer's Recipes tab once the package is
+installed: see [Recipes](composer.md#recipes).
+
 ## The model
 
 The examples leave `source` and `model` out, so they use talkpipe's
@@ -220,6 +224,9 @@ shows in the Output tab. If the run fails, the chat says so and a **Send
 run to agent** button appears; one click gives the agent the run's
 errors and asks it to fix them. Whatever the run printed also goes with
 your next message, so you can say what is wrong with it without pasting.
+When no component does what you want, the agent can offer to write a
+step of your own, which you see and keep before it is used
+([details](composer.md#asking-for-a-step)).
 
 ### 1. Count the words in each note
 
