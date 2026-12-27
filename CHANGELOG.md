@@ -34,6 +34,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The Agent pane answers "what can come next?" from talkpipe's types.**
+  `fits_after` now gives the agent what talkpipe works out, not a list of
+  names: the step, its parameters and what it emits, the segments that
+  fit after a change with talkpipe's note on the change to make (segments
+  with the same note share a line), and the rest under the headings of
+  the component list. When talkpipe says which segments ask for this
+  kind of item (after 1.5.0b1), they are listed apart from those that
+  take anything, each with its title and what it would emit.
+  The agent's instructions send it there to choose a next step and
+  whenever it is asked what could follow, which it used to answer from
+  memory. `find_components` also searches each component's title and the
+  words it declares it is found by, names each result's heading, and
+  lists every name by heading when there is no query;
+  `describe_component` adds the title, the heading, whether the step
+  asks or shows, and, with `after`, how it would fit after a step.
 - **`ask_user` asks through talkpipe's `ask`**, so the question goes
   wherever the run is hosted: a dialog in the Composer, a typed line in a
   terminal. A run nobody attends is told the user is not available, as

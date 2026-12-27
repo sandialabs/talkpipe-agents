@@ -53,6 +53,7 @@ from strands import tool
 from talkpipe.app.composer.api import Composer, Recipe, WorkflowError
 from talkpipe.llm.model_listing import KINDS
 from talkpipe.llm.model_listing import list_models as listing
+from talkpipe.pipe.category import CATEGORIES
 from talkpipe.util.config import get_config
 from talkpipe.util.constants import (
     TALKPIPE_EMBEDDING_MODEL_NAME,
@@ -76,6 +77,8 @@ MAX_TURNS = 30
 MAX_LISTED = 60
 #: How much of a run's output the agent is shown, from the end.
 MAX_OUTPUT = 4000
+#: How much of a step's parameters ``fits_after`` shows, in characters.
+MAX_PARAMS_SHOWN = 200
 #: The most items ``get_items`` shows of a step.
 MAX_ITEMS = 10
 #: Who the user is told wrote a step the agent keeps.
@@ -113,7 +116,7 @@ How to work:
 - listFiles emits each path as a string, not a path object, so item.stat() and item.name fail on it. A lambda has no modules (no os, no pathlib, no re) and cannot touch the file system, so it cannot get a file's size or date or whether it exists; only a component can (find one: fileInfo, where it is installed, gives a file's size and date).
 - Look before you change: call get_workflow to see the steps, their ids, parameters, what each receives and emits, and the problems the Composer found.
 - After a run, get_items shows the first items a step really passed on, if the user allows it in Agent settings; use it to see which fields exist before you use them further on. If it is not allowed, work from what get_workflow says each step emits and do not ask the user to allow it unless you cannot go on without it.
-- Use only components that exist. Find them with find_components and read describe_component before using one; never invent a component or a parameter name. fits_after lists the segments that can follow a step.
+- Use only components that exist. Find them with find_components and read describe_component before using one; never invent a component or a parameter name. To choose what follows a step, and whenever the user asks what they could do next, call fits_after for that step and answer from it, not from memory: it lists the segments that fit after a change (with the change to make), then those made for the items the step emits, then those that take any item. Mind what the items are, not only their type: text that is a file name or a web address wants a segment from the first group, after the cast its note names.
 - When no component does a small transformation, lambda[expression="..."] applies a Python expression to each item (the item is called item; a dictionary's keys are also variables), e.g. lambda[expression="item.upper()"]. Items from file readers and many other segments are objects, not dictionaries, so item['content'] fails on them: to work on one field, give lambda field= and use item for that field's value, which works for both, e.g. lambda[field="content", expression="len(item.split())", set_as="words"]. To put several fields on one line, use fillTemplate, e.g. fillTemplate[template="{title}: {summary}"], not a lambda that indexes the item. For safety lambda refuses an expression that contains any of these letters anywhere, even inside a name or a string: import, exec, eval, compile, open, file, input, dir, vars, locals, globals, getattr, setattr, super, property, __ . So call a field "name" or "path", never "filename" or "directory". Inside a lambda use single quotes for strings and no f-strings.
 - The Composer has recipes: working starter workflows (reading files, asking a model, filling a search index and answering from it, loops, forks, ...). Before you build a kind of workflow you have not built in this chat, call list_recipes; read the closest one with get_recipe and adapt it to what the user asked, if one is close enough to the request; if none is, work the steps out from the components. A recipe shows which components go together and in what order; still give the user's own values, and choose models as described below.
 - For a new workflow or a large rewrite, write the whole ChatterLang script with set_script (add_script adds pipelines beside what is there). For small changes, edit the steps: add_step, set_params, remove_step, link, unlink.
@@ -340,30 +343,71 @@ def _word_score(word: str, name: str, summary: str, doc: str) -> tuple[int, bool
     return (best + used - 1 if best else 0), direct
 
 
+#: The heading of a component that declares no category.
+OTHER = "Other"
+
+
+def heading_of(component: Any) -> str:
+    """The heading of the Composer's component list that ``component`` is
+    under: its declared category's, or ``OTHER``."""
+    return CATEGORIES.get(getattr(component, "category", ""), OTHER)
+
+
+def _under_headings(entries: Any) -> list[str]:
+    """``(heading, text)`` pairs as one indented line per heading, in the
+    component list's order, the undeclared last."""
+    order = [*CATEGORIES.values(), OTHER]
+    return [
+        f"  {heading}: " + ", ".join(text for h, text in entries if h == heading)
+        for heading in order
+        if any(h == heading for h, _ in entries)
+    ]
+
+
+def _line(component: Any) -> str:
+    """A component as ``find_components`` lists it."""
+    heading = heading_of(component)
+    return f"{component.name} ({component.kind}): {component.summary}" + (
+        f" [{heading}]" if heading != OTHER else ""
+    )
+
+
 def search_components(components: Any, query: str = "", kind: str = "") -> str:
     """The sources and segments among ``components`` that ``query`` finds,
     one per line and best first, as ``find_components`` returns them.
 
-    A word counts most in a component's name, then in its summary, then in
-    its documentation and parameters; a word of the same ``SYNONYMS`` group
+    A word counts most in a component's name, then in its summary, its
+    title and the words it declares it is found by, then in its
+    documentation and parameters; a word of the same ``SYNONYMS`` group
     counts less. Components that have the words only in their documentation
     come last, ``MAX_DOC_ONLY`` of them at most. With ``kind``, the best of
     the other kind are named in a last line, so that a search for a segment
-    does not hide the source that does the job."""
+    does not hide the source that does the job. Each result names its
+    heading in the component list; there is no search within one heading,
+    because an agent that guesses the heading wrong then finds nothing."""
     offered = [c for c in components if c.kind in ("source", "segment")]
     words = query.lower().split()
     if not words:
+        declared = any(heading_of(c) != OTHER for c in offered)
         return "\n".join(
-            f"{k}s: " + ", ".join(c.name for c in offered if c.kind == k)
+            "\n".join(
+                [f"{k}s:", *_under_headings([(heading_of(c), c.name) for c in mine])]
+            )
+            if declared
+            else f"{k}s: " + ", ".join(c.name for c in mine)
             for k in ("source", "segment")
-            if (not kind or k == kind) and any(c.kind == k for c in offered)
+            if (not kind or k == kind) and (mine := [c for c in offered if c.kind == k])
         )
     scored = []
     for position, c in enumerate(offered):
         doc = " ".join(
             [c.doc, *(f"{p.name} {p.description or ''}" for p in c.params)]
         ).lower()
-        found = [_word_score(w, c.name.lower(), c.summary.lower(), doc) for w in words]
+        # what it declares it is for reads as its summary does
+        summary = " ".join(
+            [c.summary, getattr(c, "title", ""), getattr(c, "words", "")]
+        ).lower()
+        found = [_word_score(w, c.name.lower(), summary, doc) for w in words]
         score = sum(worth for worth, _ in found)
         if score:
             scored.append((-score, position, any(d for _, d in found), c))
@@ -372,8 +416,7 @@ def search_components(components: Any, query: str = "", kind: str = "") -> str:
     direct = [c for _, _, in_name, c in mine if in_name]
     by_doc = [c for _, _, in_name, c in mine if not in_name]
     listed = [
-        f"{c.name} ({c.kind}): {c.summary}"
-        for c in (direct[:MAX_LISTED] + by_doc[:MAX_DOC_ONLY])[:MAX_LISTED]
+        _line(c) for c in (direct[:MAX_LISTED] + by_doc[:MAX_DOC_ONLY])[:MAX_LISTED]
     ]
     more = len(direct) + len(by_doc) - len(listed)
     if more > 0:
@@ -446,11 +489,12 @@ def workflow_tools(
     @tool
     def find_components(query: str = "", kind: str = "") -> str:
         """Sources and segments that can be added. With a query, one per
-        line as "name (kind): summary", best matches first; without one,
-        every name. The words are looked for in each component's name,
-        summary, documentation and parameters, and words that mean the same
-        here (ask and prompt, size and info, folder and directory) find each
-        other, so describe what the step should do.
+        line as "name (kind): summary [heading]", best matches first;
+        without one, every name under the headings of the component list.
+        The words are looked for in each component's name, summary,
+        documentation and parameters and in the words it is known by, and
+        words that mean the same here (ask and prompt, size and info, folder
+        and directory) find each other, so describe what the step should do.
 
         Args:
             query: Words for what the component does; empty lists all.
@@ -459,23 +503,41 @@ def workflow_tools(
         return on_ui(lambda: search_components(composer.components(), query, kind))
 
     @tool
-    def describe_component(name: str, kind: str = "segment") -> str:
-        """A component's documentation and parameters, what it requires of
-        the items it receives and what it emits.
+    def describe_component(name: str, kind: str = "segment", after: str = "") -> str:
+        """A component's documentation and parameters, what it is for, what
+        it requires of the items it receives and what it emits. With
+        ``after``, also how it would fit after that step: whether it does,
+        the parameters that make it fit, and what to change if it does not.
 
         Args:
             name: The component's ChatterLang name.
             kind: "segment" or "source".
+            after: The id of the step a segment would follow, such as
+                "n3"; empty to leave the fit out.
         """
 
         def read() -> str:
             c = composer.component(name, kind)
             if c is None:
                 raise WorkflowError(f"There is no {kind} called {name!r}.")
+            fit: dict[str, Any] = {}
+            if after and kind == "segment":
+                composer.step(after)  # raises for an unknown step
+                found = composer.fits_after(after).get(name)
+                fit["fits_after"] = (
+                    {k: v for k, v in found.items() if k != "specific" and v != ""}
+                    if found
+                    else "talkpipe cannot say"
+                )
+            interacts = getattr(c, "interacts", "")
             return json.dumps(
                 {
                     "name": c.name,
                     "kind": c.kind,
+                    "title": getattr(c, "title", ""),
+                    "category": heading_of(c),
+                    **({"interacts": f"{interacts} the user"} if interacts else {}),
+                    **fit,
                     "doc": c.doc or c.summary,
                     "requires": c.requires,
                     "emits": c.emits,
@@ -502,33 +564,85 @@ def workflow_tools(
 
     @tool
     def fits_after(step_id: str) -> str:
-        """The segments that fit after a step, with the parameters that
-        make them fit and what they would emit.
+        """What can follow a step, as talkpipe works it out from the types
+        the step emits. In this order: the step and what it emits; the
+        segments that fit after a change, with the change to make (which
+        of them suit depends on what the items are: text that is a file
+        name wants a reader, after the cast its note names); the segments
+        that ask for this kind of item, each with what it does, the
+        parameters that make it fit and what it would emit; and those that
+        take any item, by name under the headings of the component list.
+        Use it to choose the next step and to answer what the user could do
+        next.
 
         Args:
             step_id: The step's id, such as "n3".
         """
 
         def read() -> str:
-            composer.step(step_id)  # raises for an unknown step
-            fits = sorted(
-                (name, fit)
-                for name, fit in composer.fits_after(step_id).items()
-                if fit["status"] in ("yes", "possible")
-            )
+            step = composer.step(step_id)  # raises for an unknown step
+            emitted = step.get("emits")
+            params = json.dumps(step.get("params") or {}, default=str)
+            shown = f"{step['name']}[{params[1:-1][:MAX_PARAMS_SHOWN]}]"
+            segments = {c.name: c for c in composer.components() if c.kind == "segment"}
+            fits = sorted(composer.fits_after(step_id).items())
+
+            def setting(fit: dict[str, Any]) -> str:
+                return f"with {json.dumps(fit['params'])}" if fit["params"] else ""
+
+            def made_for(name: str, fit: dict[str, Any]) -> str:
+                emits = fit["emits"] if fit["emits"] not in ("", "unknown") else ""
+                said = [
+                    getattr(segments.get(name), "title", ""),
+                    setting(fit),
+                    f"emits {emits}" if emits else "",
+                ]
+                return f"    {name}: " + "; ".join(s for s in said if s)
+
+            def named(name: str, fit: dict[str, Any]) -> tuple[str, str]:
+                return heading_of(segments.get(name)), name + (
+                    f" ({setting(fit)})" if fit["params"] else ""
+                )
+
             # Every fit is listed: a cut-off alphabetical list hid print.
-            # Those that fit as they are go by name, the rest in full.
-            plain = [n for n, f in fits if f["status"] == "yes" and not f["params"]]
+            yes = [(n, f) for n, f in fits if f["status"] == "yes"]
+            # talkpipe before 1.5.0b2 does not say which ask for these items
+            told = any("specific" in f for _, f in yes)
             lines = [
-                f"{name}: {fit['status']}"
-                + (f", with {json.dumps(fit['params'])}" if fit["params"] else "")
-                + (f", emits {fit['emits']}" if fit["emits"] else "")
-                for name, fit in fits
-                if name not in plain
+                f"{step_id} is {shown}" + (f" and emits {emitted}." if emitted else ".")
             ]
-            if plain:
-                lines.insert(0, "Fit as they are: " + ", ".join(plain))
-            return "\n".join(lines) or "talkpipe cannot say what fits there."
+            possible = [(n, f) for n, f in fits if f["status"] == "possible"]
+            if possible:
+                # first: what the items are decides these, and a model
+                # that reads only the first group then reads the data too
+                lines.append(
+                    "If the items are what these need (a change makes them fit):"
+                )
+                # talkpipe's note starts with the segment's name; segments
+                # with the same note (a dozen readers of a path) share a line
+                changes: dict[str, list[str]] = {}
+                for n, f in possible:
+                    note = f["note"].removeprefix(f"{n} ")
+                    said = "; ".join(s for s in (setting(f), note) if s)
+                    changes.setdefault(said, []).append(n)
+                lines += [f"  {', '.join(ns)}: {said}" for said, ns in changes.items()]
+            wanted = [(n, f) for n, f in yes if f.get("specific")]
+            if wanted:
+                lines.append("Ask for this kind of item:")
+                for heading in [*CATEGORIES.values(), OTHER]:
+                    under = [
+                        made_for(n, f)
+                        for n, f in wanted
+                        if heading_of(segments.get(n)) == heading
+                    ]
+                    lines += [f"  {heading}", *under] if under else []
+            rest = [named(n, f) for n, f in yes if not f.get("specific")]
+            if rest:
+                lines.append("Take any item:" if told else "Fit as they are:")
+                lines += _under_headings(rest)
+            if not (yes or possible):
+                return "talkpipe cannot say what fits there."
+            return "\n".join(lines)
 
         return on_ui(read)
 

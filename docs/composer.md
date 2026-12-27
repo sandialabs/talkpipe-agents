@@ -108,11 +108,30 @@ The agent works with the same Composer the user does:
 - `find_components`, `describe_component` and `fits_after` look up what
   is installed, so it uses real components and parameters.
   `find_components` looks for the words in each component's name,
-  summary, documentation and parameters, best matches first, and words
-  that mean the same find each other (*prompt* finds `askFile`, *size*
-  or *stat* finds `fileInfo`). A search for one kind also names the best
+  summary, documentation and parameters, and in the title and the words
+  it declares it is found by (*chunks* finds `splitText`), best matches
+  first, and words that mean the same find each other (*prompt* finds
+  `askFile`, *size* or *stat* finds `fileInfo`). Each result names its
+  heading in the component list, and with no query every name is listed
+  under those headings. A search for one kind also names the best
   matches of the other, so a search for a segment does not hide the
-  source that does the job.
+  source that does the job. `describe_component` says what a component
+  is for and whether it asks you or shows you something as it runs, and,
+  given a step, how it would fit after it.
+- `fits_after` is how the agent answers "what could I do next?" and
+  chooses what follows a step, from the types talkpipe works out rather
+  than from memory. It starts with the step, its parameters and what it
+  emits, so the agent sees the data and not only its type. Then come the
+  segments that fit after a change, with talkpipe's note on the change
+  (after a step that emits text, the file readers "need a path: put
+  `cast[cast_type="path"]` before it"): they are first because which of
+  them suit depends on what the items are, a file name or a sentence.
+  Then the segments that fit as they are, by name under the headings of
+  the component list. With a talkpipe later than 1.5.0b1, the segments
+  that ask for this kind of item are listed apart from those that take
+  any item (the two shades of the component list), each with what it
+  does and what it would emit; with that, the agent offers text steps
+  for a sentence and readers for a file name more reliably.
 - `list_recipes` and `get_recipe` read the Composer's recipes, the
   starter workflows of its Recipes tab: the built-in ones and those
   that plugins and installed packages add. Before it builds a kind of

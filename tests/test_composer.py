@@ -4,6 +4,7 @@ Skipped without the composer extra (talkpipe 1.5 and PySide6)."""
 
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -235,17 +236,36 @@ def test_reading_tools_describe_the_workflow_and_the_components(window):
     listed = found["find_components"](query="echo", kind="source")
     assert listed.splitlines()[0].startswith("echo (source):")
     assert "No component matches" in found["find_components"](query="zzzz-nothing")
-    everything = found["find_components"]()
-    assert everything.startswith("sources: ")
-    assert "llmAgent" in everything
+    # with no query, every name, under talkpipe's own headings
+    everything = found["find_components"]().splitlines()
+    assert everything[0] == "sources:"
+    models = [
+        line for line in everything if line.startswith("  Ask a language model: ")
+    ]
+    assert any("llmAgent" in line.split(": ")[1].split(", ") for line in models)
+    # a result names its heading
+    assert "[Fetch files and pages]" in found["find_components"](query="listFiles")
     # any of the words matches; more matching words rank higher
     ranked = found["find_components"](query="python expression zzzz").splitlines()
     assert ranked[0].startswith("lambda (segment):")
     described = found["describe_component"](name="llmAgent")
     assert '"configured_by": "default_model_name"' in described
-    fits = found["fits_after"](step_id=window.composer.steps()[0]["id"])
+    assert '"category": "Ask a language model"' in described
+    assert '"title": "Let an agent answer, using tools"' in described
+    echo = window.composer.steps()[0]["id"]
+    # how it would fit after a step, in the same answer
+    after = json.loads(found["describe_component"](name="readFile", after=echo))
+    assert after["fits_after"]["status"] == "possible"
+    fits = found["fits_after"](step_id=echo)
     # every fit is listed, however many talkpipe has (a cut hid print)
-    assert "print" in fits.splitlines()[0].split(": ", 1)[1].split(", ")
+    assert re.search(r"\bprint\b", fits)
+    # a segment that needs a change comes with talkpipe's note on the change
+    # (segments with the same note share a line: readpdf, readtxt, ...)
+    [readers] = [
+        line for line in fits.splitlines() if re.match(r"  .*\breadpdf\b", line)
+    ]
+    assert "readtxt" in readers.split(": ")[0]
+    assert 'cast[cast_type="path"]' in readers
     assert found["get_output"]() == "Nothing has run yet."
 
 
@@ -732,6 +752,50 @@ def test_a_long_output_keeps_its_errors():
     assert "NOTHING" in agent_pane.run_report("", 0, False, False)
 
 
+def test_segments_made_for_the_items_come_before_those_that_take_anything(
+    window, monkeypatch
+):
+    """talkpipe's `specific` (the component list's two shades) orders the
+    answer; a talkpipe without it gets one list."""
+    window.composer.import_script(SCRIPT)
+    echo = window.composer.steps()[0]["id"]
+
+    def fit(status="yes", **more):
+        return {"status": status, "params": {}, "emits": "", "note": "", **more}
+
+    fits = {
+        "toDict": fit(specific=False),
+        "splitText": fit(specific=True, emits="str"),
+        "llmPrompt": fit(specific=True, params={"field": "text"}),
+        "readFile": fit("possible", specific=False, note="Put cast before it."),
+        "readpdf": fit("possible", specific=False, note="readpdf Put cast before it."),
+        "scale": fit("no", specific=False),
+    }
+    monkeypatch.setattr(window.composer, "fits_after", lambda _id: fits)
+    said = tools(window)["fits_after"](step_id=echo)
+    # the step and its data first: what the items are decides what suits
+    assert said.splitlines()[0] == 'n1 is echo["data": "a,b"] and emits str.'
+    change, made, anything = (
+        said.index("If the items are what these need (a change makes them fit):"),
+        said.index("Ask for this kind of item:"),
+        said.index("Take any item:"),
+    )
+    assert change < said.index("  readFile, readpdf: Put cast before it.") < made
+    assert made < said.index("splitText: Split long text; emits str") < anything
+    assert (
+        made < said.index('llmPrompt: Ask a model; with {"field": "text"}') < anything
+    )
+    assert anything < said.index("  Choose items and fields: toDict")
+    assert "scale" not in said
+    # talkpipe 1.5.0b1 does not say which are specific: one list, by heading
+    for each in fits.values():
+        del each["specific"]
+    said = tools(window)["fits_after"](step_id=echo)
+    assert "Fit as they are:" in said
+    assert "Take any item:" not in said
+    assert "  Work on text: splitText" in said
+
+
 def test_a_question_that_changes_nothing_is_just_answered(window, pane, scripted_model):
     window.composer.import_script(SCRIPT)
     scripted_model.call("get_workflow").say("It echoes two letters.")
@@ -755,9 +819,12 @@ class _Param:
 
 
 class _Component:
-    def __init__(self, name, summary, doc="", params=(), kind="segment"):
+    def __init__(self, name, summary, doc="", params=(), kind="segment", **declared):
         self.name, self.summary, self.doc, self.kind = name, summary, doc, kind
         self.params = tuple(_Param(*p) for p in params)
+        for part in ("category", "title", "words"):  # absent before talkpipe 1.5
+            if part in declared:
+                setattr(self, part, declared[part])
 
 
 LIBRARY = [
@@ -791,6 +858,25 @@ def test_words_that_mean_the_same_find_each_other():
     assert found("prompt") == ["prompt", "askFile"]  # the word itself comes first
     assert found("directory")[0] == "askFile"  # its summary says "folder"
     assert found("spreadsheet") == ["readcsv"]
+
+
+def test_the_search_reads_what_a_component_declares_it_is_for():
+    """talkpipe 1.5's category, title and words: the words people use for
+    a step find it, and results say which heading it is under."""
+    split = _Component(
+        "splitText",
+        "Split.",
+        category="text",
+        title="Break up long text",
+        words="chunks",
+    )
+    library = [*LIBRARY, split]
+    search = agent_pane.search_components
+    assert search(library, "chunks") == "splitText (segment): Split. [Work on text]"
+    assert search(library, "break").startswith("splitText (segment)")
+    # with no query, every name by heading; the undeclared are "Other"
+    assert "  Work on text: splitText" in search(library)
+    assert "  Other: listFiles, " in search(library)
 
 
 def test_a_search_of_one_kind_names_the_best_of_the_other():
