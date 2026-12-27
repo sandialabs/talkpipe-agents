@@ -20,6 +20,28 @@ Until 0.5.0 is released, name the pre-release, or pip installs 0.4, which
 has no `composer` extra (pip says so in a warning and installs no
 Composer): `pip install "talkpipe-agents[composer]>=0.5.0a1"`.
 
+### Choosing a model
+
+The Agent pane, the recipes and every step that uses a model need to know
+which one. Set it once for all of them, in the Composer:
+
+1. **Edit ▸ Settings**, on the **TalkPipe configuration** tab.
+2. Choose `default_model_source`, type the provider (for a local
+   [Ollama](https://ollama.com): `ollama`), and press **Save to file**
+   to keep it, or **Set for this session** to try it.
+3. Do the same for `default_model_name`, with a model that can call tools
+   (with Ollama, one you have pulled, typed as `ollama list` shows it:
+   `gpt-oss:latest`, say).
+4. The recipes that search documents also need an embedding model:
+   `default_embedding_model_source` and `default_embedding_model_name`
+   (with Ollama, `nomic-embed-text` after `ollama pull nomic-embed-text`).
+
+**Save to file** writes `~/.talkpipe.toml`, which every talkpipe command
+reads; the same keys work there by hand and as environment variables (see
+[Model providers](model-providers.md)). To use another model in the Agent
+pane only, type it in the pane's own [Agent settings](#agent-settings).
+With nothing set, the pane opens those settings and says so.
+
 Without the extra, the segments work as before and the declarations
 below still reach talkpipe's compiler and `talkpipe.catalog`; only the
 Composer window and its Agent pane are missing. `chatterlang_composer`
@@ -66,7 +88,10 @@ the Composer shows the configured model in the empty field.
 ## Testing a step
 
 `llmAgent` and `judgeFindings` declare a check, so the Composer shows the
-test mark on their steps. Testing one builds the step's model (its
+test mark on their steps: a yellow mark while the step has not been
+tested, which is not a problem (the Problems tab stays empty), and a
+green tick once it has passed. **Run ▸ Test Selected Step** (F7) tests
+the step you clicked. Testing one builds the step's model (its
 `source`, `model` and `model_params`, or the configured defaults) and has
 it answer one short prompt, which is one very small request to the
 provider. A failure says why, in the provider's words:
@@ -134,11 +159,11 @@ The agent works with the same Composer the user does:
   for a sentence and readers for a file name more reliably.
 - `list_recipes` and `get_recipe` read the Composer's recipes, the
   starter workflows of its Recipes tab: the built-in ones and those
-  that plugins and installed packages add. Before it builds a kind of
-  workflow for the first time in a chat, the agent looks for a recipe
-  that is close enough to the request and adapts it; when none is, it
-  works the steps out from the components. A recipe that needs a
-  component this install lacks is marked as such.
+  that plugins and installed packages add. The pane gives the agent
+  their names and what each is for with the first message of a chat, so
+  when a request is close to one the agent reads it and adapts it; when
+  none is, it works the steps out from the components. A recipe that
+  needs a component this install lacks is marked as such.
 - `get_default_models` reads the chat and embedding models set as
   defaults (Edit ▸ Settings). `list_model_sources` and `list_models`
   list the providers and the models they offer now. For a step that
@@ -169,7 +194,12 @@ The agent works with the same Composer the user does:
   form for a step (and the fields of the step it will follow), the
   second hands the file to the Composer. You are shown the code and who
   wrote it, and decide; a kept step is one of *My steps*, saved in your
-  steps folder, and the agent can then put it in the workflow. The agent
+  steps folder, and the agent can then put it in the workflow. Say what
+  to call it ("as a step called reverse_words") and that is its name;
+  otherwise the Composer makes one from the description. Such a step
+  reads one field of each item and stores its result in another, so
+  after a step that emits plain text the agent first gives the items a
+  field (`toDict[field_list="_:text"]`). The agent
   offers this rather than doing it unasked, and prefers a component or a
   `lambda` when one will do.
 
@@ -205,6 +235,12 @@ keeps it with `keep_my_step`, and you are shown the code before it is
 added. It is not put in the workflow unless you ask. A request holds
 some of your items only if you ticked that in the dialog. While the agent
 is answering another message, the pane says so instead.
+
+Every edit tool answers with the Composer's problems and with whether the
+workflow builds, and with two things building does not show: a step
+that stores its result in a field of items that are plain text, which
+fails on the first item, and, when the field a step writes to is
+renamed, the later steps that still read the old one.
 
 Every edit goes through the Composer's plugin API. Each one is checked
 and drawn at once, and Undo takes it back. A script that does not parse
@@ -261,8 +297,15 @@ adapts them when you ask for something close.
 | Agent: answer with tools | answers questions with the calculator and the date tools instead of from memory, the answer set beside each question |
 | Agent: a rule of your own as a tool | `scriptTool` turns an office mileage rate into a tool; the agent calls it for every trip in a claim and adds the amounts up |
 | Agent: check a web page and keep what answers | the [findings loop](findings.md): passages of the fetched page are judged against the question, and the answer rests on the ones kept. Needs the network |
-| Agent: search your documents | `findingTool` turns a search of the index that the built-in *Index documents for search* builds into a tool; the first search uses your question, and the agent searches again in other words until the findings answer it |
+| Agent: search your documents | `findingTool` turns a search of the index that the built-in *Index documents for search* builds into a tool (run that recipe on your folder first, from the same folder); it asks for your question when it runs, the first search uses it, and the agent searches again in other words until the findings answer it |
 | Agent: sort tickets, asking when unsure | routes support tickets to a team, asking you with `ask_user` when a ticket could go to more than one; the results build up in a table on the Dashboard |
+
+The two recipes that define a tool (`scriptTool`, `findingTool`) show it
+as a step of its own, first on the canvas, with "0 items": it defines
+the tool and passes nothing on. With talkpipe 1.5.0b1 the Composer takes
+it for a workflow that reads typed input, so the Output starts with a
+notice that "the input box is empty" and an input box appears under it.
+Ignore both: the recipe has run, and its results follow the notice.
 
 `ask_user` puts its question wherever the run is hosted: in the Composer
 a dialog asks it, in a terminal a typed line answers it, and in a run

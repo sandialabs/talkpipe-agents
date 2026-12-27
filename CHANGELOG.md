@@ -74,6 +74,46 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+Found in a newcomer's pass over the Composer integration, following only
+the documentation:
+
+- **One Undo takes back a workflow the agent rewrote.** `set_script`
+  cleared the canvas and then drew the script, so the first Undo left an
+  empty canvas.
+- **A step the agent writes no longer fails on its first run.** A step
+  written to the Composer's form stores its result in a field, which
+  fails on items that are plain text, and the agent said such a workflow
+  built. Every edit now names a step that sets a field on plain items
+  ("Will fail when run"), `keep_my_step` says what the kept step needs,
+  and the instructions say to give the items a field first.
+- **The step gets the name you asked for.** `how_to_write_a_step` takes
+  the name; it was made from the description, and the agent then called
+  the step by a name it did not have.
+- **Renaming a result names the steps that still read it.** After
+  `set_params` changes a step's `set_as`, the reply lists the later
+  steps that still name the old field, which printed `None` before.
+- **The agent starts from the recipes, uses your own steps and reads
+  items once you allow it.** It was told to look these up and did not:
+  the pane now gives it the recipes with the first message of a chat,
+  and your steps and the permission to read items with every message.
+- **Several fixed texts become several items**: the instructions give
+  the `echo` with `delimiter` form (a line break in `data` made one
+  item); a model step with a job gets a `system_prompt` saying it; a
+  changed parameter keeps the rest of what it said; and the functions a
+  `lambda` has are listed.
+- Tool lines and your own messages show in the chat as they are (`*.md`
+  lost its star and turned the rest italic), an empty answer is said to
+  be one, and the limit that stops a message is called *Model calls*, as
+  in Agent settings.
+- Recipes: *search your documents* asks for the question once, in a
+  dialog (`askText`), where `prompt` left two places to type; its answer
+  names the documents in words; the ticket recipe's question quotes the
+  ticket. The two recipes that define a tool say that the Composer's
+  "input box is empty" notice is about the tool's step.
+- Documentation: how to choose a model in the Composer, step by step;
+  where the example notes come from without a clone; what the yellow
+  test mark means and how to test a step; File ▸ New opens a tab.
+
 - The Agent pane's `fits_after` lists every segment that fits. It cut
   an alphabetical list at 60, so with talkpipe 1.5.0b1's new table steps
   `print` and everything after it went unmentioned. Segments that fit as

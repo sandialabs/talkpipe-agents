@@ -44,7 +44,9 @@ RULE_AS_TOOL = AgentRecipe(
     "office's mileage rate (0.42 per km, with a 5.00 minimum per trip). The "
     "agent reads each expense claim, calls the tool for every trip in it "
     "and adds the amounts up with the calculator. Change the rate in the "
-    "tool's script.",
+    "tool's script. The tool is a step of its own, first on the canvas; a "
+    "notice in the Output that the input box is empty is about that step, "
+    "and the workflow has run.",
     """scriptTool[name="mileage_allowance", description="The allowance for one trip, in euros, at the office rate: 0.42 per km and never less than 5.00. Pass the distance of one trip in km, as a number.", script="| cast[cast_type='float'] | lambda[expression='round(max(5.0, 0.42 * item), 2)']"];
 INPUT FROM echo[data="Two trips to the Delft site, 38 km each, and one to the airport, 71 km.|A 6 km trip to the post office.", delimiter="|"]
 | toDict[field_list="_:claim"]
@@ -62,7 +64,7 @@ CHECK_A_PAGE = AgentRecipe(
     "network.",
     """INPUT FROM echo[data="What does https://peps.python.org/pep-0020/ say about errors?"]
 | toDict[field_list="_:question"]
-| llmAgent[field="question", set_as="answer", findings_as="findings", judge=True, tools=["fetch_url_findings"], max_turns=6, max_seconds=180, system_prompt="Answer from the pages you fetch, not from memory, and quote them where you can."]
+| llmAgent[field="question", set_as="answer", findings_as="findings", judge=True, tools=["fetch_url_findings"], max_turns=6, max_seconds=180, system_prompt="Answer from the pages you fetch, not from memory, and quote them where you can, in plain quotation marks without reference marks."]
 | formatItem[field_list="question:Question,answer:Answer,findings.note:Findings"]
 | print""",
 )
@@ -73,12 +75,14 @@ SEARCH_YOUR_DOCUMENTS = AgentRecipe(
     "search of the index that Index documents for search builds into a "
     "tool, the first search is made with your question, and the agent "
     "searches again with other words until the judged findings answer it. "
-    "Type a question under Output. It uses the embedding and language "
-    "models set in Edit ▸ Settings.",
+    "It asks for your question when it runs, and uses the embedding and "
+    "language models set in Edit ▸ Settings. The tool is a step of its own, "
+    "first on the canvas; a notice in the Output that the input box is "
+    "empty is about that step, and the workflow has run.",
     """findingTool[name="search_docs", description="Search the indexed documents. Pass a short query in the words the documents would use; each result is a passage of one document.", script="| llmEmbed | searchLanceDB[path='./my_index', table_name='docs', limit=5]"];
-INPUT FROM prompt
+INPUT FROM askText[label="Your question about the documents"]
 | toDict[field_list="_:question"]
-| llmAgent[field="question", set_as="answer", judge=True, first_tool="search_docs", tools=["search_docs"], max_turns=6, system_prompt="Answer from the documents you find with search_docs, and name the documents you used. If they do not answer the question, say so."]
+| llmAgent[field="question", set_as="answer", judge=True, first_tool="search_docs", tools=["search_docs"], max_turns=6, system_prompt="Answer from the documents you find with search_docs. Name each document you used in words, as in (from garden.md), not with reference marks. If the documents do not answer the question, say so."]
 | extractProperty[property="answer"]
 | print""",
 )
@@ -92,7 +96,7 @@ TRIAGE_AND_ASK = AgentRecipe(
     "tickets, replace the echo step with readTable on your file.",
     """INPUT FROM echo[data="I was charged twice for my March invoice.|I cannot log in since I changed my email address, and my last invoice went to the old one.|The export button crashes the app.", delimiter="|"]
 | toDict[field_list="_:ticket"]
-| llmAgent[field="ticket", set_as="team", tools=["ask_user"], max_turns=4, system_prompt="Route the support ticket to one team: billing, accounts or engineering. If it could belong to more than one, ask the user which team with ask_user, naming the choices. Reply with the team's name only."]
+| llmAgent[field="ticket", set_as="team", tools=["ask_user"], max_turns=4, system_prompt="Route the support ticket to one team: billing, accounts or engineering. If it could belong to more than one, ask the user which team with ask_user: quote the ticket in your question and name the choices. Reply with the team's name only."]
 | showTable[field_list="ticket,team", title="Tickets"]
 | extractProperty[property="team"]
 | print""",

@@ -905,3 +905,100 @@ def test_the_agent_finds_what_the_installed_components_can_do(window):
         .splitlines()[-1]
         .startswith("Also, of kind source: askFile")
     )
+
+
+# -- what a newcomer ran into -------------------------------------------------
+
+
+def test_one_undo_takes_back_a_script_the_agent_wrote(window):
+    window.composer.import_script(SCRIPT)
+    tools(window)["set_script"](
+        script='INPUT FROM echo[data="x"] | firstN[n=1] | print'
+    )
+    assert "firstN" in window.composer.script()
+    window.composer.undo()
+    assert window.composer.script().split() == SCRIPT.split()
+
+
+def test_an_edit_says_when_a_field_is_set_on_plain_text(window):
+    """It builds, and fails on the first item: a step of the user's own
+    stores its result in a field by default."""
+    window.composer.import_script(SCRIPT)
+    edit = tools(window)
+    echo = window.composer.steps()[0]["id"]
+    said = edit["add_step"](
+        name="lambda", after=echo, params={"expression": "item", "set_as": "copy"}
+    )
+    assert "Will fail when run" in said
+    assert 'toDict[field_list="_:text"]' in said
+    # with fields to set it on, nothing is said
+    fine = 'INPUT FROM echo[data="a"] | toDict[field_list="_:text"]'
+    said = edit["set_script"](
+        script=fine + ' | lambda[field="text", expression="item", set_as="copy"]'
+    )
+    assert "Will fail when run" not in said
+
+
+def test_renaming_a_result_names_the_steps_that_still_read_it(window):
+    window.composer.import_script(
+        'INPUT FROM echo[data="a"] | toDict[field_list="_:text"] '
+        '| lambda[field="text", expression="item", set_as="answer"] '
+        '| formatItem[field_list="text:Text,answer:Answer"] | print'
+    )
+    step = next(s["id"] for s in window.composer.steps() if s["name"] == "lambda")
+    said = tools(window)["set_params"](step_id=step, params={"set_as": "reply"})
+    assert "no longer in 'answer'" in said
+    assert "formatItem" in said
+    assert "field_list" in said
+    # the same field again, or another parameter, says nothing of it
+    said = tools(window)["set_params"](step_id=step, params={"expression": "item"})
+    assert "no longer" not in said
+
+
+def test_a_step_gets_the_name_the_user_asked_for(window):
+    form = tools(window)["how_to_write_a_step"](
+        wanted="Reverse the order of the words", name="reverseWords"
+    )
+    assert '@register_segment("reverseWords")' in form
+    assert "def reverseWords(" in form
+    assert "reverse_the_order" not in form
+    # no name, or one that is no Python name, keeps the Composer's
+    made = agent_pane.named_as(form, "")
+    assert agent_pane.named_as(form, "two words") == made == form
+
+
+def test_the_agent_is_told_what_it_does_not_ask_for(window, pane, my_steps):
+    """Its own steps, the recipes and the permission to read items go with
+    the message: asked to look them up, the model did not."""
+    first = pane.context_notes()
+    assert "The Composer's recipes" in first
+    assert "My steps" not in first
+    assert "get_items works" not in first
+    tools(window)["keep_my_step"](code=SHOUT)
+    pane.agent_settings.read_items.setChecked(True)
+    window.composer.import_script(SCRIPT)
+    window.composer.select(window.composer.steps()[0]["id"])
+    second = pane.context_notes()
+    assert "The Composer's recipes" not in second  # once a chat
+    assert "My steps" in second
+    assert "shout_it" in second
+    assert "get_items works" in second
+    assert "The selected step is" in second
+    pane.new_chat()
+    assert "The Composer's recipes" in pane.context_notes()
+    pane.agent_settings.restore_defaults()
+
+
+def test_the_chat_shows_tool_lines_and_empty_answers_as_they_are(pane):
+    assert agent_pane.as_text("read *.md and a_b") == r"read \*.md and a\_b"
+    assert agent_pane.as_text("one\ntwo") == "one  \ntwo"
+    assert agent_pane.said_here("  \n") == agent_pane.NO_ANSWER
+    said = agent_pane.said_here(
+        "(the agent stopped at its turns limit (1) before answering — "
+        "raise the limit or ask a smaller question)"
+    )
+    assert "Model calls limit (1)" in said
+    assert "Agent settings" in said
+    pane.transcript.append(("step", "agent → set_script({'x': '*.md'})"))
+    pane._render()
+    assert "*.md" in pane.view.toPlainText()

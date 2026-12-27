@@ -13,6 +13,11 @@ This library exists to support workflows that need agentic tool use at specific,
 
 talkpipe-agents is a [Talkpipe](https://github.com/sandialabs/talkpipe) plugin built on [Strands Agents](https://strandsagents.com/), making it straightforward to create and incorporate agents and agentic tooling into talkpipe workflows.
 
+Here for the desktop app? The package adds an Agent pane and recipes to
+talkpipe's ChatterLang Composer: go straight to
+[In the ChatterLang Composer](docs/composer.md), which needs nothing from
+the sections below.
+
 ## Hello, world
 
 Needs Python 3.11 or newer, and a model that can call tools. The

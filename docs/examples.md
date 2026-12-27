@@ -199,8 +199,13 @@ tool from a ChatterLang script instead, register it by name with
 
 ## Building pipelines with the Agent pane
 
-Install the Composer with the `composer` extra and start it from the root
-of this repository:
+Install the Composer with the `composer` extra and start it from the
+folder that holds `docs/examples/notes`: the root of a clone of this
+repository, or any folder with a copy of
+[the three notes](examples/notes)
+under that path. The requests below name the notes by that relative
+path, and a workflow reads a relative path from the folder the Composer
+was started in.
 
 ```bash
 pip install "talkpipe-agents[composer]"
@@ -269,7 +274,7 @@ that reads the files. Run again and only `travel.md: 24 words` is left.
 ### 2. Put an agent in the workflow
 
 The pane can build workflows that use agents themselves. Start a **New
-chat** and clear the canvas (File ▸ New), then type:
+chat** and an empty canvas (File ▸ New opens one in a new tab), then type:
 
 <!-- pane: questions -->
 ```text

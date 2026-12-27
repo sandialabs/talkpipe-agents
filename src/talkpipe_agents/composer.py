@@ -81,6 +81,25 @@ MAX_OUTPUT = 4000
 MAX_PARAMS_SHOWN = 200
 #: The most items ``get_items`` shows of a step.
 MAX_ITEMS = 10
+#: What keeping a step that reads and sets fields is answered with.
+ON_FIELDS = (
+    " It reads one field of each item and stores its result in another, so "
+    "the items it receives must have fields: after a step that emits plain "
+    'text, put toDict[field_list="_:text"] before it and give it field="text".'
+)
+
+
+def named_as(form: str, name: str) -> str:
+    """The Composer's form for a step with the name the user asked for in
+    place of the one the Composer made from the description. An empty name,
+    or one that is no Python name, leaves the form as it is."""
+    name = name.strip()
+    made = re.search(r'@register_segment\("(\w+)"\)', form)
+    if not made or not name.isidentifier() or name == made.group(1):
+        return form
+    return re.sub(rf"\b{re.escape(made.group(1))}\b", name, form)
+
+
 #: Who the user is told wrote a step the agent keeps.
 STEP_AUTHOR = "The Agent pane"
 #: What starts a request sent with *Send to Agent* in the Composer's
@@ -107,27 +126,56 @@ SYSTEM_PROMPT = """You help the user build and change a talkpipe workflow in the
 How to work:
 - An llmAgent step names its tools in tools=, e.g. tools=["calculator", "days_between"]. Those names are agent tools, not components: list_agent_tools lists them. Use scriptTool only to make a tool that does not exist yet, never to define one that list_agent_tools shows.
 - Do not leave debugging steps such as diagPrint in the workflow: the user sees only what they asked for printed.
+- Several fixed texts as separate items: INPUT FROM echo[data="first text|second text|third text", delimiter="|"]. echo splits its data at the delimiter (a comma by default, so give another one when the texts have commas); a line break written in data does not split it, and one pipeline per text is never the way.
+- Change only what was asked. To add to a parameter such as a system prompt, keep what it says and add to it; do not replace it. When you change the field a step stores its result in (set_as), change every later step that reads the old field too.
 - To read the files in a folder: INPUT FROM echo[data="folder/*.md"] | listFiles | readtxt (each item then has content, source and title). exec runs a command without a shell, so wildcards such as *.md are not expanded there.
 - Use the values the user gave (a folder, a question, a number) as parameters. Do not add steps that ask the user something when it runs unless the user asks for that. When they do, use the sources made for it: askFile (directory=True for a folder), askText, askUrl, askChoice. Each asks once, with a dialog. prompt is for a workflow that takes line after line: it keeps asking until the user ends the input, and a pipeline written after it does not start before that.
 - You cannot run the workflow; only the user can, with the Run button. When they have, the Composer tells you how the run ended and what it printed, in a note before their message; get_output shows the same. Fix the cause the run shows (the step named in the error, the item it failed on) instead of working around it, and do not answer a failed run without changing the workflow unless you say plainly why you cannot fix it.
 - "It builds" means only that every step can be created. It does not mean the workflow works: an expression that fails on the real items, a file that cannot be read and a filter that drops everything all build. Never tell the user a workflow works, or what it will print, unless a run of this version showed it. After a change, say that it builds and has not been run, and ask the user to press Run.
 - Do what was asked, or say that you cannot. When no component does what the user asked, tell them so, and offer the nearest thing or to write a step of their own; never quietly build something else in its place (the length of a file's text where they asked for its size, some kinds of file where they asked for all).
-- A step of the user's own: when they ask for one, or agree to your offer, call how_to_write_a_step (with after= the step it will follow, so you see the fields it receives), write the Python file exactly to that form, and give it to keep_my_step. The user is shown the code and decides; if keep_my_step says it was not kept, fix what it says or tell the user they declined. A kept step is one of My steps (get_workflow lists them) and goes in with add_step like any component. Prefer an existing component, or a lambda for a one-line change.
+- A step of the user's own: when they ask for one, or agree to your offer, call how_to_write_a_step (with after= the step it will follow, so you see the fields it receives, and name= the name they asked for, if any), write the Python file exactly to that form, and give it to keep_my_step. Call the step by the name keep_my_step returns, never by another. Such a step reads one field of each item and stores its result in another, so its items must have fields: after a step that emits plain text, put toDict[field_list="_:text"] before it and give it field="text". The user is shown the code and decides; if keep_my_step says it was not kept, fix what it says or tell the user they declined. A kept step is one of My steps (get_workflow lists them) and goes in with add_step like any component. Prefer an existing component, or a lambda for a one-line change.
 - listFiles emits each path as a string, not a path object, so item.stat() and item.name fail on it. A lambda has no modules (no os, no pathlib, no re) and cannot touch the file system, so it cannot get a file's size or date or whether it exists; only a component can (find one: fileInfo, where it is installed, gives a file's size and date).
 - Look before you change: call get_workflow to see the steps, their ids, parameters, what each receives and emits, and the problems the Composer found.
 - After a run, get_items shows the first items a step really passed on, if the user allows it in Agent settings; use it to see which fields exist before you use them further on. If it is not allowed, work from what get_workflow says each step emits and do not ask the user to allow it unless you cannot go on without it.
 - Use only components that exist. Find them with find_components and read describe_component before using one; never invent a component or a parameter name. To choose what follows a step, and whenever the user asks what they could do next, call fits_after for that step and answer from it, not from memory: it lists the segments that fit after a change (with the change to make), then those made for the items the step emits, then those that take any item. Mind what the items are, not only their type: text that is a file name or a web address wants a segment from the first group, after the cast its note names.
-- When no component does a small transformation, lambda[expression="..."] applies a Python expression to each item (the item is called item; a dictionary's keys are also variables), e.g. lambda[expression="item.upper()"]. Items from file readers and many other segments are objects, not dictionaries, so item['content'] fails on them: to work on one field, give lambda field= and use item for that field's value, which works for both, e.g. lambda[field="content", expression="len(item.split())", set_as="words"]. To put several fields on one line, use fillTemplate, e.g. fillTemplate[template="{title}: {summary}"], not a lambda that indexes the item. For safety lambda refuses an expression that contains any of these letters anywhere, even inside a name or a string: import, exec, eval, compile, open, file, input, dir, vars, locals, globals, getattr, setattr, super, property, __ . So call a field "name" or "path", never "filename" or "directory". Inside a lambda use single quotes for strings and no f-strings.
+- When no component does a small transformation, lambda[expression="..."] applies a Python expression to each item (the item is called item; a dictionary's keys are also variables), e.g. lambda[expression="item.upper()"]. Items from file readers and many other segments are objects, not dictionaries, so item['content'] fails on them: to work on one field, give lambda field= and use item for that field's value, which works for both, e.g. lambda[field="content", expression="len(item.split())", set_as="words"]. To put several fields on one line, use fillTemplate, e.g. fillTemplate[template="{title}: {summary}"], not a lambda that indexes the item. For safety lambda refuses an expression that contains any of these letters anywhere, even inside a name or a string: import, exec, eval, compile, open, file, input, dir, vars, locals, globals, getattr, setattr, super, property, __ . Its only functions are abs, all, any, bool, dict, enumerate, filter, float, int, isinstance, len, list, map, max, min, range, repr, reversed, round, set, sorted, str, sum, tuple and zip (no next, print or type). So call a field "name" or "path", never "filename" or "directory". Inside a lambda use single quotes for strings and no f-strings.
 - The Composer has recipes: working starter workflows (reading files, asking a model, filling a search index and answering from it, loops, forks, ...). Before you build a kind of workflow you have not built in this chat, call list_recipes; read the closest one with get_recipe and adapt it to what the user asked, if one is close enough to the request; if none is, work the steps out from the components. A recipe shows which components go together and in what order; still give the user's own values, and choose models as described below.
 - For a new workflow or a large rewrite, write the whole ChatterLang script with set_script (add_script adds pipelines beside what is there). For small changes, edit the steps: add_step, set_params, remove_step, link, unlink.
 - Every edit tool replies with the Composer's problems and with whether the workflow builds (every step created as Run would create it). Fix whatever they report, and do not answer until the last edit says it builds without problems. check_workflow tells you the same at any time.
-- llmPrompt keeps one conversation across all the items it receives unless multi_turn=False, so every answer sees the earlier items. For a separate answer per item (a summary, a label, an extraction) set multi_turn=False.
+- llmPrompt keeps one conversation across all the items it receives unless multi_turn=False, so every answer sees the earlier items. For a separate answer per item (a summary, a label, an extraction) set multi_turn=False. A model step that has a job needs a system_prompt that says it ("Summarize the note in one sentence."): without one the model simply replies to the text it is given, at any length.
 - Leave a parameter out to keep its default.
 - Models: before you add a step that uses a model (a chat model: llmPrompt, llmAgent, ragToText, ...; an embedding model: llmEmbed, makeVectorDatabase, searchVectorDatabase, ragToText, ...), call get_default_models. For a kind whose default is set, leave that step's model and source parameters out: they fall back to the default. For a kind with no default, call list_models for that kind, pick one model of the right kind from the list, set it and its source on every step that needs that kind, and tell the user which you picked. For a chat model, pick the one get_default_models says this chat runs on when the list shows it: it is known to work, and many listed models are small or slow. Never use a model name that list_models did not show. If the user names a model, use that one. Steps that write and search the same index must use the same embedding model.
 - Answer briefly: say what you changed, or what you would need to know.
 
 ChatterLang, in short:
 """
+
+
+#: What a model that ends its turn without a word is shown as having said.
+NO_ANSWER = (
+    "*The agent finished without saying anything. What it did is in the "
+    "steps above; ask it what it changed, or look at the canvas.*"
+)
+
+
+def as_text(text: str) -> str:
+    """``text`` for the chat's Markdown so that it shows as it is: a tool
+    line with ``*.md`` in it is not half in italics with its star gone, and
+    the lines of what the user typed stay lines."""
+    escaped = re.sub(r"([\\`*_\[\]<>#~|])", r"\\\1", text)
+    return escaped.replace("\n", "  \n")
+
+
+def said_here(answer: str) -> str:
+    """The agent's answer as the pane shows it: an empty one is said to be
+    empty, and the limit that stopped it is called what the pane calls it
+    (the chat's ``max_turns`` is *Model calls* in Agent settings)."""
+    if not answer.strip():
+        return NO_ANSWER
+    return answer.replace("its turns limit", "its Model calls limit").replace(
+        "raise the limit or ask a smaller question",
+        "raise it in Agent settings, or ask for less at once",
+    )
 
 
 def _help_page(name: str) -> str:
@@ -343,6 +391,60 @@ def _word_score(word: str, name: str, summary: str, doc: str) -> tuple[int, bool
     return (best + used - 1 if best else 0), direct
 
 
+#: Items of these types have no fields to set one on.
+PLAIN_ITEMS = frozenset({"str", "int", "float", "bool", "bytes", "path", "url"})
+
+
+def field_warnings(composer: Composer) -> str:
+    """What compiling does not see: a step that stores its result in a field
+    (``set_as``) of items that are plain text or numbers, which fails on
+    the first item. A step of the user's own does it by default."""
+    found = []
+    for step in composer.steps():
+        if step["kind"] != "segment" or step.get("receives") not in PLAIN_ITEMS:
+            continue
+        set_as = step["params"].get("set_as")
+        if set_as is None and "set_as" not in step["params"]:
+            component = composer.component(step["name"])
+            param = component.param("set_as") if component else None
+            set_as = param.default if param else None
+        if not set_as or str(set_as) in ("None", "''", '""'):
+            continue
+        found.append(
+            f"{step['id']} ({step['name']}) stores its result in the field "
+            f"{str(set_as).strip(chr(39) + chr(34))!r}, but the items it receives "
+            f"are plain {step['receives']} with no fields, so the run will fail. "
+            'Put toDict[field_list="_:text"] before it and give it field="text", '
+            "or clear set_as (if the step allows that) to emit the result itself."
+        )
+    return " Will fail when run: " + " | ".join(found) if found else ""
+
+
+def still_read(composer: Composer, step_id: str, before: Any) -> str:
+    """Which other steps still name the field a step stored its result in,
+    once its ``set_as`` has changed: they now read a field nobody sets."""
+    now = composer.step(step_id)["params"].get("set_as")
+    if not before or before == now or not isinstance(before, str):
+        return ""
+    word = re.compile(rf"(?<![\w.]){re.escape(before)}(?![\w])")
+    readers = [
+        f"{step['id']} ({step['name']}: "
+        + ", ".join(
+            f"{k}={v!r}" for k, v in step["params"].items() if word.search(str(v))
+        )
+        + ")"
+        for step in composer.steps()
+        if step["id"] != step_id
+        and any(word.search(str(v)) for v in step["params"].values())
+    ]
+    if not readers:
+        return ""
+    return (
+        f" The result is now in {now!r}, no longer in {before!r}, which these "
+        f"steps still name: {'; '.join(readers)}. Change them too."
+    )
+
+
 #: The heading of a component that declares no category.
 OTHER = "Other"
 
@@ -451,7 +553,13 @@ def workflow_tools(
         if runs is not None:
             runs.edited = True
             runs.state = "changed"
-        return said + " " + report + shared_conversations(composer)
+        return (
+            said
+            + " "
+            + report
+            + field_warnings(composer)
+            + shared_conversations(composer)
+        )
 
     def problems_of(step_id: str) -> str:
         found = composer.step(step_id)["problems"]
@@ -656,15 +764,9 @@ def workflow_tools(
         """
 
         def edit() -> str:
-            if not composer.steps():
-                composer.import_script(script)  # changes nothing if it fails
-                return after_edit("The workflow is now that script.")
-            composer.clear()
-            try:
-                composer.import_script(script)
-            except WorkflowError:
-                composer.undo()  # back to the workflow as it was
-                raise
+            # in one change, so that one Undo brings the old workflow back;
+            # a script that fails changes nothing
+            composer.import_script(script, replace=True)
             return after_edit("The workflow is now that script.")
 
         return on_ui(edit)
@@ -712,8 +814,13 @@ def workflow_tools(
         """
 
         def edit() -> str:
+            before = composer.step(step_id)["params"].get("set_as")
             composer.set_params(step_id, params)
-            return f"Set on {step_id}." + problems_of(step_id)
+            return (
+                f"Set on {step_id}."
+                + problems_of(step_id)
+                + still_read(composer, step_id, before)
+            )
 
         return on_ui(edit)
 
@@ -819,7 +926,7 @@ def workflow_tools(
         return on_ui(read)
 
     @tool
-    def how_to_write_a_step(wanted: str, after: str = "") -> str:
+    def how_to_write_a_step(wanted: str, after: str = "", name: str = "") -> str:
         """How to write a step of your own when no component does what is
         needed: the form of the Python file, its rules, and the fields of
         the items the step will receive. Write the file to the letter of
@@ -829,8 +936,15 @@ def workflow_tools(
             wanted: What the step should do, in a sentence.
             after: The id of the step it will follow, if any (its fields
                 are then included).
+            name: The name the user asked for, if they gave one (letters,
+                digits and underscores); empty to have one made from wanted.
         """
-        return on_ui(lambda: composer.step_request(wanted, after or None))
+
+        def read() -> str:
+            form = composer.step_request(wanted, after or None)
+            return named_as(form, name)
+
+        return on_ui(read)
 
     @tool
     def keep_my_step(code: str) -> str:
@@ -847,7 +961,11 @@ def workflow_tools(
                 name = composer.add_my_step(code, STEP_AUTHOR)
             except WorkflowError as e:
                 return f"Not kept: {e}"
-            return f"Kept as {name}, one of My steps. Put it in with add_step."
+            return (
+                f"Kept as {name}: that is its name in a workflow, and the one "
+                "to tell the user. Put it in with add_step."
+                + (ON_FIELDS if "set_as" in code else "")
+            )
 
         return on_ui(keep)
 
@@ -1363,6 +1481,8 @@ class AgentPane(QWidget):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         self.chat: AgentChat | None = None
+        #: Whether this chat's agent has been given the list of recipes.
+        self._recipes_told = False
         #: The dock the pane is in, once the plugin has added it.
         self.dock: Any = None
         #: The options the current chat was made with.
@@ -1440,10 +1560,45 @@ class AgentPane(QWidget):
 
     # -- the conversation --------------------------------------------------
 
+    def context_notes(self) -> str:
+        """What the agent is told before each message, in brackets: the
+        things it would otherwise have to think of asking for, and does
+        not. The selected step; the user's own steps; that it may read the
+        items of the last run, while the user allows it; and, with the
+        first message of a chat, the recipes it can start from."""
+        notes = []
+        selected = self.composer.selected()
+        if selected:
+            name = self.composer.step(selected)["name"]
+            notes.append(f"The selected step is {selected}, {name}.")
+        mine = self.composer.my_steps()
+        if mine:
+            notes.append(
+                "The user's own steps (My steps), added with add_step like any "
+                f"component: {', '.join(mine)}."
+            )
+        if self.agent_settings.read_items.isChecked():
+            notes.append(
+                "The user lets you read the items of their last run: get_items works."
+            )
+        if not self._recipes_told:
+            self._recipes_told = True
+            recipes = [r for r in self.composer.recipes() if not r["missing"]]
+            if recipes:
+                notes.append(
+                    "The Composer's recipes. Check this list before you build "
+                    "anything: when one does what the user asks, or nearly, "
+                    "read it with get_recipe and adapt it; do not work out "
+                    "from components what a recipe already does:\n"
+                    + "\n".join(f"- {r['name']}: {r['summary']}" for r in recipes)
+                )
+        return "".join(f"({note})\n\n" for note in notes)
+
     def new_chat(self) -> None:
         """Forget the conversation; an answer still on its way is dropped."""
         self.conversation += 1
         self.chat = None
+        self._recipes_told = False
         self.transcript.clear()
         self._set_busy(False)
         self._render()
@@ -1547,10 +1702,7 @@ class AgentPane(QWidget):
         if text is None:
             self.input.clear()
         self.transcript.append(("user", message))
-        selected = self.composer.selected()
-        if selected:
-            name = self.composer.step(selected)["name"]
-            message = f"(The selected step is {selected}, {name}.)\n\n{message}"
+        message = f"{self.context_notes()}{message}"
         try:
             if self.agent_settings.summary().startswith("No model"):
                 # talkpipe's own message names script parameters and
@@ -1593,7 +1745,7 @@ class AgentPane(QWidget):
 
     def _on_answer(self, conversation: int, answer: str) -> None:
         if conversation == self.conversation:
-            self.transcript.append(("agent", answer))
+            self.transcript.append(("agent", said_here(answer)))
             self._set_busy(False)
             self._render()
 
@@ -1617,11 +1769,11 @@ class AgentPane(QWidget):
         parts = []
         for role, text in self.transcript:
             if role == "user":
-                parts.append(f"**You:** {text}")
+                parts.append("**You:** " + as_text(text))
             elif role == "agent":
                 parts.append(text)
             elif role == "step":
-                parts.append(f"*{text}*")
+                parts.append(f"*{as_text(text)}*")
             elif role == "run":
                 parts.append(
                     f"**The run failed:** `{text}`. *Send run to agent* gives "
