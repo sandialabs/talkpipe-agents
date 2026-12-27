@@ -49,6 +49,23 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lists every name by heading when there is no query;
   `describe_component` adds the title, the heading, whether the step
   asks or shows, and, with `after`, how it would fit after a step.
+- **`AgentChat(summarizing=True)` uses Strands' `context_manager`.** The
+  `conversation_manager` it passed is deprecated in strands-agents 1.71
+  and goes in 2.0, and warned on every summarizing chat. It still does
+  one thing: the model summarizes the start of the conversation, and
+  tool results are not shortened and no archive tool is added to the
+  agent (`summarizing_context` in `talkpipe_agents.chat`). When it does
+  so has changed. The summary used to wait for the provider to refuse a
+  conversation as too long, which Ollama never does (it cuts a long one
+  without saying so), so with Ollama nothing was ever summarized. Now
+  all but the newest four messages are summarized when Strands'
+  estimate reaches 85% of the model's context window, the values of
+  its own `"auto"` preset; with Ollama the window is `num_ctx` in the
+  model parameters. The summary is made before Strands' last resort
+  drops the oldest messages, which with a thinking model would
+  otherwise come first (`SummarizeBeforeDropping`). A model whose
+  window Strands does not know gets a one-time warning from Strands
+  that it assumes 200,000 tokens.
 - **`ask_user` asks through talkpipe's `ask`**, so the question goes
   wherever the run is hosted: a dialog in the Composer, a typed line in a
   terminal. A run nobody attends is told the user is not available, as
@@ -67,6 +84,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - talkpipe 1.5.0b1 is now the lowest talkpipe this works with, for the
   Composer's recipes entry point, its step-writing and item-reading
   plugin calls, and categories.
+- strands-agents 1.71 is now the lowest Strands this works with (it was
+  1.50), for the `context_manager` below. The lock moves from 1.61.1 to
+  1.71.0.
 
 ## 0.5.0a2 (2026-12-14)
 

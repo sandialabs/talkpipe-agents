@@ -37,7 +37,13 @@ For interactive use, `AgentChat` is the thin Python-side counterpart
 to the `llmAgent` segment: one instance per conversation, `ask()` per
 user message, the same model resolution, tool registry, limits, and
 reply hygiene. Long conversations can opt into LLM-summarized
-compaction (`summarizing=True`). A chat UI is just a loop around it.
+compaction (`summarizing=True`): when the context window is nearly
+full, the model summarizes all but the newest messages and the
+conversation carries on from the summary. That is Strands' context
+management, configured in `summarizing_context` to do only this (no
+shortening of tool results, no archive tool added to the agent), and to
+summarize before Strands' last resort drops messages unsummarized. A
+chat UI is just a loop around it.
 
 ## Reply hygiene
 

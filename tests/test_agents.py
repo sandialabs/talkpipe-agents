@@ -10,10 +10,12 @@ tool the scripted model calls before answering.
 
 from __future__ import annotations
 
+import warnings
 from collections import deque
 
 import pytest
 from strands import tool
+from strands.types.exceptions import ContextWindowOverflowException
 from strands.types.tools import ToolContext
 from talkpipe.chatterlang import compiler
 from talkpipe.pipe import interact
@@ -250,6 +252,86 @@ def test_still_empty_reply_yields_visible_notice(scripted_model):
     answer = chat.ask("answer?")
     assert answer  # an interactive chat never answers with silence
     assert "no answer" in answer
+
+
+class _ContextFullOnce(ScriptedModel):
+    """Says its context window is full on its fifth model call, then
+    plays its script."""
+
+    seen = 0
+
+    async def stream(self, *args, **kwargs):
+        self.seen += 1
+        if self.seen == 5:
+            raise ContextWindowOverflowException("too long")
+        async for event in super().stream(*args, **kwargs):
+            yield event
+
+
+def test_a_summarizing_chat_summarizes_the_start_when_the_context_is_full():
+    """Through Strands' context_manager: its conversation_manager, which
+    this used, is deprecated and goes in strands 2.0."""
+    model = _ContextFullOnce()
+    for said in ("one", "two", "three", "four", "A SUMMARY", "five"):
+        model.say(said)
+    with scripted_source(model=model), warnings.catch_warnings():
+        # the scripted model has no context window: Strands says it assumes one
+        warnings.simplefilter("ignore", UserWarning)
+        warnings.simplefilter("error", DeprecationWarning)
+        chat = AgentChat(source="scripted", model="test", summarizing=True)
+        answers = [chat.ask(f"q{n}") for n in range(1, 6)]
+    assert answers == ["one", "two", "three", "four", "five"]
+    messages = chat._agent.messages
+    assert "A SUMMARY" in str(messages[:2])  # the start, summarized by the model
+    assert "one" not in str(messages)
+    assert [(m["role"], m["content"]) for m in messages[-2:]] == [
+        ("user", [{"text": "q5"}]),
+        ("assistant", [{"text": "five"}]),
+    ]
+    # only that: no archive of what was summarized, no tool to read it back
+    assert chat._agent.tool_names == []
+    # a chat that does not summarize keeps Strands' sliding window
+    with scripted_source(model=ScriptedModel()):
+        plain = AgentChat(source="scripted", model="test")
+    assert type(plain._agent.conversation_manager).__name__ == (
+        "SlidingWindowConversationManager"
+    )
+
+
+class _SmallWindow(ScriptedModel):
+    """A model with a small context window that, like Ollama with a
+    thinking model, reports far fewer prompt tokens than the stored
+    messages count (the scripted model reports none)."""
+
+    context_window_limit = 500
+
+
+def test_a_summarizing_chat_summarizes_before_strands_drops_messages():
+    """Strands drops the oldest messages once its own count of them fills
+    the window, whatever the provider reports; the summary goes first."""
+    long = " ".join(["word"] * 150)  # three of these pass 85% of the window
+    model = _SmallWindow()
+    for said in (
+        f"one {long}",
+        f"two {long}",
+        f"three {long}",
+        "A SUMMARY",
+        "four",
+        "five",
+    ):
+        model.say(said)
+    with scripted_source(model=model):
+        chat = AgentChat(source="scripted", model="test", summarizing=True)
+        answers = [chat.ask(f"q{n}") for n in range(1, 6)]
+    assert answers[3:] == ["four", "five"]
+    said = str(chat._agent.messages)
+    assert "A SUMMARY" in said
+    assert "elided" not in said  # nothing was dropped unsummarized
+
+
+def test_ollamas_num_ctx_is_the_context_window_a_summarizing_chat_fills():
+    model = build_agent_model("ollama", "any", params={"num_ctx": 4096})
+    assert model.context_window_limit == 4096
 
 
 class _UnparsedToolCallOnce(ScriptedModel):

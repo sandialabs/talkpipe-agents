@@ -233,7 +233,7 @@ The other fields:
 | Model calls | Model calls per message (30 by default); one call may make several tool calls. A message that uses them all up is answered "the agent stopped at its turns limit (30) before answering": raise this number, or ask for less at once |
 | Time | A time budget per message; once it is spent, the agent answers with what it has |
 | Tokens | A soft cap on the input and output tokens of one message |
-| Summarize the start of long conversations | Have the model summarize old messages instead of dropping them |
+| Summarize the start of long conversations | Have the model summarize all but the newest messages when the context window is nearly full, instead of dropping the oldest. With Ollama, which cuts a long conversation without saying so, set `num_ctx` in Model parameters: that is the window it fills |
 | Let the agent read the items of the last run | Off by default. On, `get_items` shows the agent the first items each step passed on in your last run, which sends them to the model |
 | Extra instructions | Added to the agent's instructions, e.g. "Prefer local models" |
 

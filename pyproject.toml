@@ -33,7 +33,9 @@ dependencies = [
     # declared types, configured parameters and checks. A pre-release while
     # 1.5 is one; becomes >=1.5.0 when that is out.
     "talkpipe>=1.5.0b1",
-    "strands-agents[ollama]>=1.50",
+    # 1.71 has the context_manager that replaces the deprecated
+    # conversation_manager (gone in strands 2.0), which AgentChat uses.
+    "strands-agents[ollama]>=1.71",
     "pyjwt>=2.15.0",
     "urllib3>=2.8.0",
     "certifi>=2026.10.19",

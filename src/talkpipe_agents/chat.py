@@ -12,12 +12,13 @@ Each ``ask()`` is bounded by the same Strands ``limits`` as the segment:
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Callable, Iterable
 from typing import Any
 
 from strands import Agent
-from strands.agent.conversation_manager import SummarizingConversationManager
+from strands.context_manager import ContextManager, ContextState, Offload
 
 from .hooks import AgentHooks, AgentRetryStrategy, Deadline
 from .memory import memory_manager
@@ -43,6 +44,60 @@ INTERRUPTED = (
     "(the agent paused for human input by {name}: {reason} — your next "
     "message answers it; or leave that tool out)"
 )
+
+
+#: How full the context window is when a summarizing chat summarizes, and
+#: how many of the newest messages stay as they are: the values of Strands'
+#: own ``"auto"`` preset.
+SUMMARIZE_AT = "85%"
+KEPT_WHEN_SUMMARIZING = 4
+
+
+class SummarizeBeforeDropping:
+    """Strands' summarizing strategy, measuring the window the way its
+    last resort does.
+
+    Before a model call Strands drops the oldest messages outright once
+    its own count of the stored messages fills the window. Its
+    summarizing strategy goes by the tokens the provider last reported
+    instead, which can be far fewer: Ollama with a thinking model reports
+    about half, since the stored messages hold the model's reasoning. The
+    summary then never gets its turn. This takes the larger of the two
+    measures, so the summary is made first and nothing is dropped
+    unsummarized."""
+
+    name = "summarize-before-dropping"
+
+    def __init__(self) -> None:
+        self._summarize = Offload.summarize("*").when(
+            context_utilization=SUMMARIZE_AT, preserve_recent=KEPT_WHEN_SUMMARIZING
+        )
+
+    def init(self, agent: Any, archive: Any = None) -> None:
+        init = getattr(self._summarize, "init", None)
+        if init is not None:
+            init(agent, archive)
+
+    async def apply(self, context: ContextState) -> bool:
+        model = context.agent.model
+        stored = model.estimate_utilization(await model.count_tokens(context.messages))
+        if stored > context.utilization:
+            context = dataclasses.replace(context, utilization=stored)
+        return await self._summarize.apply(context)
+
+
+def summarizing_context() -> ContextManager:
+    """Strands context management for ``summarizing=True``: when the
+    context window is nearly full (``SUMMARIZE_AT``), or the provider says
+    it has overflowed, the model summarizes all but the newest messages
+    and the conversation carries on from the summary.
+
+    How full it is, is Strands' estimate against the model's context
+    window: with Ollama that is ``num_ctx`` in the model parameters.
+    Nothing else of Strands' ``"auto"`` preset is taken: no shortening of
+    tool results, and no archive with a tool to read the summarized
+    messages back, which would add to the agent's tools."""
+    return ContextManager(strategies=[SummarizeBeforeDropping()], archive=False)
 
 
 class AgentChat:
@@ -82,7 +137,8 @@ class AgentChat:
       and the next ``ask()`` resumes the agent with that message as the
       human's answer.
     - ``summarizing``: LLM-summarized compaction of long conversations
-      instead of Strands' default sliding window.
+      instead of Strands' default sliding window (see
+      ``summarizing_context``).
     - ``progress``: a one-line-message callable for ``agent → tool(args)``
       progress lines; defaults to this module's logger at INFO.
     - ``memory``: Strands memory stores (a ``SearchMemoryStore`` over a
@@ -117,7 +173,7 @@ class AgentChat:
         self.tell = teller(progress, logger)
         deadline = [Deadline(max_seconds, self.tell)] if max_seconds is not None else []
         self.last_result: Any = None
-        manager = SummarizingConversationManager() if summarizing else None
+        manager = summarizing_context() if summarizing else None
         self._agent = Agent(
             model=build_agent_model(
                 source, model, temperature=temperature, params=model_params
@@ -126,7 +182,7 @@ class AgentChat:
             plugins=skills_plugin(skills),
             system_prompt=system_prompt,
             callback_handler=None,
-            conversation_manager=manager,
+            context_manager=manager,
             hooks=[AgentHooks(self.tell), *deadline],
             retry_strategy=AgentRetryStrategy(),
             memory_manager=memory_manager(memory),
