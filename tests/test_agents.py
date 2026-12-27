@@ -33,6 +33,7 @@ from talkpipe_agents import (
     resolve_agent_tools,
     strip_tool_leak,
 )
+from talkpipe_agents.hooks import AgentRetryStrategy
 from talkpipe_agents.testing import (
     ScriptedModel,
     ScriptedToolErrorWarning,
@@ -271,10 +272,15 @@ class _UnparsedToolCallOnce(ScriptedModel):
 
 @pytest.fixture
 def no_retry_delay(monkeypatch):
-    async def instant(_seconds):
-        return None
+    """Retry at once. Set on the package's own strategy rather than on
+    Strands' internals, which moved (strands-agents 1.71 waits in
+    strands.retry, no longer in strands.event_loop._retry)."""
+    original = AgentRetryStrategy.__init__
 
-    monkeypatch.setattr("strands.event_loop._retry.asyncio.sleep", instant)
+    def instant(self, *args, **kwargs):
+        original(self, *args, **{**kwargs, "initial_delay": 0, "max_delay": 0})
+
+    monkeypatch.setattr(AgentRetryStrategy, "__init__", instant)
 
 
 def test_unparsed_tool_call_is_retried(no_retry_delay):
