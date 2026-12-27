@@ -216,7 +216,24 @@ agent:
   you stopped yourself is not counted as failed.
 - **Any run** goes with your next message: the agent is told that you
   ran the workflow, how it ended and what it printed, so "that is not
-  what I wanted" needs no pasting. Each run is passed on once.
+  what I wanted" needs no pasting. Each run is passed on once. When the
+  run failed and your next message asks for something else, say so too
+  ("the last run failed; fix that first"): the agent has the failure but
+  may go straight to what you asked.
+- **What the pane adds to an answer.** The agent cannot run the
+  workflow, and a model stopped part-way tends to describe what it was
+  about to do as done. So the pane, not the model, adds a line in
+  italics under the answer when the workflow was changed and has not
+  been run; when a limit in Agent settings stopped the agent before it
+  changed anything; when you pressed No on a step it wrote; and when it
+  asked for the items of your run without being allowed to read them.
+  "It builds" in an answer means that every step can be created,
+  nothing more: only a run shows that a workflow works.
+- **While the agent works** the pane shows *Working…* and its tool calls
+  as they happen, and Send waits. There is no stop button: **New chat**
+  abandons the answer (what the agent already changed stays, and Edit ▸
+  Undo takes it back), and the limits below end a message that goes on
+  too long.
 
 "It builds" is not "it works", and the pane says which you have. An
 answer that changed the workflow ends with *Not run yet*, and an answer
@@ -266,10 +283,10 @@ The other fields:
 |---|---|
 | Temperature | The sampling temperature; empty for the model's own |
 | Model parameters | Provider request parameters as JSON, as `llmAgent`'s `model_params`. With Ollama they are its options, e.g. `{"num_ctx": 32768}` for a longer context, or `{"num_predict": 8192}` for longer replies from a model that thinks first |
-| Model calls | Model calls per message (30 by default); one call may make several tool calls. A message that uses them all up is answered "the agent stopped at its turns limit (30) before answering": raise this number, or ask for less at once |
-| Time | A time budget per message; once it is spent, the agent answers with what it has |
-| Tokens | A soft cap on the input and output tokens of one message |
-| Summarize the start of long conversations | Have the model summarize all but the newest messages when the context window is nearly full, instead of dropping the oldest. With Ollama, which cuts a long conversation without saying so, set `num_ctx` in Model parameters: that is the window it fills |
+| Model calls | Model calls per message (30 by default); one call may make several tool calls. A message that uses them all up is answered "the agent stopped at its Model calls limit (30) before answering": raise this number, or ask for less at once |
+| Time | A time budget per message, in seconds (0: none); once it is spent, the agent's tool calls are refused and it answers with what it has, a few seconds later. The model call under way is not cut off, so a very short budget is overrun |
+| Tokens | A soft cap on the input and output tokens of one message (0: none); a message that reaches it is answered "the agent stopped at its Tokens limit" |
+| Summarize the start of long conversations | Have the model summarize all but the newest messages when the context window is nearly full, instead of dropping the oldest. With Ollama, which cuts a long conversation without saying so, set `num_ctx` in Model parameters: that is the window it fills. Give it 16384 or more (`{"num_ctx": 32768}` is a good start): the pane's tools and instructions take about 5,000 tokens, and in a smaller window the agent loses what its tools just told it and repeats them, so the pane refuses to summarize in one. Nothing in the chat marks a summary: the conversation just carries on |
 | Let the agent read the items of the last run | Off by default. On, `get_items` shows the agent the first items each step passed on in your last run, which sends them to the model |
 | Extra instructions | Added to the agent's instructions, e.g. "Prefer local models" |
 
@@ -277,7 +294,7 @@ Everything is remembered between sessions, and **Restore defaults**
 clears it. A change applies from the next message, and the conversation
 carries on with it. A field that cannot be read (a temperature that is
 not a number, model parameters that are not JSON) is named in red under
-the fields and in the chat, and the message is not sent.
+the fields and in the chat, and the message is not sent. The limits are remembered like the rest: a Time or Tokens limit set to try something out still applies next time, and the line above the chat shows only the model, so open Agent settings (or press Restore defaults) when messages stop sooner than expected.
 
 The pane uses `AgentChat` with these tools, so a model that handles tool
 calls well works best. Tests drive it offline with the scripted model,
@@ -305,7 +322,10 @@ as a step of its own, first on the canvas, with "0 items": it defines
 the tool and passes nothing on. With talkpipe 1.5.0b1 the Composer takes
 it for a workflow that reads typed input, so the Output starts with a
 notice that "the input box is empty" and an input box appears under it.
-Ignore both: the recipe has run, and its results follow the notice.
+Ignore both: the recipe has run, and its results follow the notice. For
+the same reason Export describes such a workflow as one that reads its
+items from standard input (`--stdin`, "choose the next file"): the
+exported script runs as it is, with no input.
 
 `ask_user` puts its question wherever the run is hosted: in the Composer
 a dialog asks it, in a terminal a typed line answers it, and in a run

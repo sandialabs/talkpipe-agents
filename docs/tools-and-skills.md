@@ -406,7 +406,7 @@ INPUT FROM "Plan a two-day visit to Lisbon. Keep notes as you go, tidy them up, 
 `max_turns=20` gives the agent room: every note it saves, reads or
 revises is a model call, and the default of 8 runs out before the plan
 is written (the script then prints an empty line, and a warning says the
-agent stopped at its turns limit).
+agent stopped at its Model calls limit).
 
 One run of that script, call by call:
 

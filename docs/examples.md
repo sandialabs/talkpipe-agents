@@ -260,6 +260,11 @@ house.md: 28 words
 travel.md: 24 words
 ```
 
+The agent often prints each file's whole path
+(`/home/you/docs/examples/notes/health.md: 27 words`), since that is
+what the listing emits. "Only the file's name, not the whole path" as a
+next message gives the lines above.
+
 Then change it. Type:
 
 <!-- pane: words_filter -->
@@ -320,8 +325,10 @@ travel.md: A Lisbon trip from 2026-06-02 to 2026-06-09 at Casa do Rio (confirmat
 ```
 
 Without `multi_turn=False`, `llmPrompt` keeps one conversation across
-the items, so the last summary would cover all three notes. The agent
-knows this; if a run shows it, ask it to fix it.
+the items, so a later summary can draw on the earlier notes. The agent
+usually sets it, not always; with three short notes the summaries tend
+to come out right either way. If a run shows one note's facts in
+another's summary, ask the agent to give each note an answer of its own.
 
 ### 4. Index the notes, then ask them a question
 
@@ -333,8 +340,9 @@ to the request. Before it adds a step that
 uses a model, the agent looks at your defaults (`get_default_models`). For
 a kind that has one, it leaves the step's model and source out, so the
 workflow follows your settings. For a kind that has none, it lists the
-models your sources offer (`list_models`), picks one, sets it on every
-step that needs it, and tells you which it picked.
+models your sources offer (`list_models`), picks one and sets it on every
+step that needs it. It does not always say which: the model is in the
+step's `model` parameter, and in the script it shows.
 
 From a new workflow, type:
 
@@ -393,8 +401,13 @@ pane itself runs on.
   steps without reading what the run printed.
 - **Be specific about the output** ("print the name and the count",
   "one line per file"): the agent builds what you describe.
-- Each change is one undo step, and **New chat** starts the conversation
-  over without touching the canvas.
+- Each change the agent makes is one undo step, and one request can take
+  several (a rewritten workflow is one; a field renamed on three steps
+  is three), so press Edit ▸ Undo until the canvas is as it was. **New
+  chat** starts the conversation over without touching the canvas.
+- The fourth walkthrough is the hardest for a model: in a newcomer's
+  test it ran right three times in five. When a run fails, **Send run to
+  agent** is the next step, not a rewrite of the request.
 
 ## How these examples are tested
 

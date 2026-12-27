@@ -133,6 +133,8 @@ How to work:
 - You cannot run the workflow; only the user can, with the Run button. When they have, the Composer tells you how the run ended and what it printed, in a note before their message; get_output shows the same. Fix the cause the run shows (the step named in the error, the item it failed on) instead of working around it, and do not answer a failed run without changing the workflow unless you say plainly why you cannot fix it.
 - "It builds" means only that every step can be created. It does not mean the workflow works: an expression that fails on the real items, a file that cannot be read and a filter that drops everything all build. Never tell the user a workflow works, or what it will print, unless a run of this version showed it. After a change, say that it builds and has not been run, and ask the user to press Run.
 - Do what was asked, or say that you cannot. When no component does what the user asked, tell them so, and offer the nearest thing or to write a step of their own; never quietly build something else in its place (the length of a file's text where they asked for its size, some kinds of file where they asked for all).
+- "It builds" means only that every step can be created. Never tell the user a workflow works, or "builds successfully" as if that were a test: say it has not been run, and that the run will show. When you are told a run failed, start from that failure, also when the new message asks for something else.
+- When a tool call is refused (a limit is spent, the user declined, you may not read something), nothing was done: say so, and never describe as done what a refused call would have done.
 - A step of the user's own: when they ask for one, or agree to your offer, call how_to_write_a_step (with after= the step it will follow, so you see the fields it receives, and name= the name they asked for, if any), write the Python file exactly to that form, and give it to keep_my_step. Call the step by the name keep_my_step returns, never by another. Such a step reads one field of each item and stores its result in another, so its items must have fields: after a step that emits plain text, put toDict[field_list="_:text"] before it and give it field="text". The user is shown the code and decides; if keep_my_step says it was not kept, fix what it says or tell the user they declined. A kept step is one of My steps (get_workflow lists them) and goes in with add_step like any component. Prefer an existing component, or a lambda for a one-line change.
 - listFiles emits each path as a string, not a path object, so item.stat() and item.name fail on it. A lambda has no modules (no os, no pathlib, no re) and cannot touch the file system, so it cannot get a file's size or date or whether it exists; only a component can (find one: fileInfo, where it is installed, gives a file's size and date).
 - Look before you change: call get_workflow to see the steps, their ids, parameters, what each receives and emits, and the problems the Composer found.
@@ -172,9 +174,21 @@ def said_here(answer: str) -> str:
     (the chat's ``max_turns`` is *Model calls* in Agent settings)."""
     if not answer.strip():
         return NO_ANSWER
-    return answer.replace("its turns limit", "its Model calls limit").replace(
+    return in_pane_words(answer).replace(
         "raise the limit or ask a smaller question",
         "raise it in Agent settings, or ask for less at once",
+    )
+
+
+def in_pane_words(text: str) -> str:
+    """A limit called what its field in Agent settings is called: the chat's
+    ``max_turns`` is *Model calls* there, its token limit *Tokens*."""
+    return re.sub(
+        r"\b(?:turns|total_tokens) limit\b",
+        lambda m: (
+            ("Model calls" if m.group(0).startswith("turns") else "Tokens") + " limit"
+        ),
+        text,
     )
 
 
@@ -241,12 +255,27 @@ class RunRecord:
         self.state = ""
         #: The agent changed the workflow while answering the current message.
         self.edited = False
+        #: What the pane adds to the answer to that message: things that
+        #: happened which the agent may not say, or may say otherwise.
+        self.notes: list[str] = []
+        #: A limit stopped the agent while it answered that message.
+        self.stopped = False
         #: The script of the run going on or just ended.
         self.script = ""
         #: The note on the last run that the agent has not been given yet.
         self.report = ""
         #: That run failed.
         self.failed = False
+
+    def note(self, text: str) -> None:
+        if text not in self.notes:
+            self.notes.append(text)
+
+    def begin(self) -> None:
+        """A message is being sent: nothing has happened in answer to it."""
+        self.edited = False
+        self.stopped = False
+        self.notes = []
 
     def ran(self, output: str, exit_code: int, changed_since: bool) -> None:
         """The user's run of the workflow ended."""
@@ -326,15 +355,35 @@ STILL_FAILED_NOTE = (
 FIX_RUN = "I ran the workflow and it failed. Fix what the run shows."
 
 
+#: What it adds when a limit stopped the agent before it changed anything:
+#: a model stopped mid-way tends to describe what it was about to do as done.
+UNCHANGED_NOTE = (
+    "*A limit in Agent settings stopped the agent before it changed "
+    "anything: the workflow is as it was, whatever the answer says. Raise "
+    "the limit, or ask for less at once.*"
+)
+#: What it adds when the agent asked for the items of a run it may not read.
+ITEMS_NOT_READ_NOTE = (
+    "*The agent asked to read the items of your last run and was not "
+    "allowed to: anything it says about them is a guess. To let it look, "
+    "tick Let the agent read the items of the last run in Agent settings.*"
+)
+
+
 def noted_answer(answer: str, runs: RunRecord, told_of_failure: bool) -> str:
-    """``answer`` with the pane's own note on what no run has shown: that
-    the workflow the agent just changed has not been run, or that it
-    answered a failed run and left the workflow as it was."""
+    """``answer`` with the pane's own notes on what the agent may not say:
+    that the workflow it just changed has not been run, that it answered a
+    failed run and left the workflow as it was, that a limit stopped it
+    before it changed anything, and what was refused along the way."""
+    notes = list(runs.notes)
     if runs.edited:
-        return f"{answer}\n\n{NOT_RUN_NOTE}"
-    if told_of_failure:
-        return f"{answer}\n\n{STILL_FAILED_NOTE}"
-    return answer
+        notes.append(NOT_RUN_NOTE)
+    else:
+        if runs.stopped:
+            notes.append(UNCHANGED_NOTE)
+        if told_of_failure:
+            notes.append(STILL_FAILED_NOTE)
+    return "\n\n".join([answer, *notes])
 
 
 #: Words that mean the same when looking for a component: a query word also
@@ -389,6 +438,13 @@ def _word_score(word: str, name: str, summary: str, doc: str) -> tuple[int, bool
             best = worth
         direct = direct or in_name or in_summary
     return (best + used - 1 if best else 0), direct
+
+
+#: The smallest context window (Ollama's ``num_ctx``) the pane summarizes
+#: in. Its tools and instructions take about 5,000 tokens; in 8,192 the
+#: results of a few tool calls were summarized away at once, and the agent
+#: made the same calls until its limit.
+MIN_SUMMARIZING_WINDOW = 16384
 
 
 #: Items of these types have no fields to set one on.
@@ -912,11 +968,14 @@ def workflow_tools(
         def read() -> str:
             # asked here, on the Qt thread, where the setting's box lives
             if read_items is None or not read_items():
+                if runs is not None:
+                    runs.note(ITEMS_NOT_READ_NOTE)
                 return (
-                    "The user has not let you read the items of their runs "
-                    "(Agent settings: Let the agent read the items of the last "
-                    "run). Work from what get_workflow says each step emits, or "
-                    "ask the user what the items look like."
+                    "Refused: the user has not let you read the items of their "
+                    "runs (Agent settings: Let the agent read the items of the "
+                    "last run). Tell them so, and that ticking it lets you look. "
+                    "Do not state or guess any value of an item: you have not "
+                    "seen one. You may say what get_workflow says each step emits."
                 )
             seen = composer.items(step_id, max(1, min(limit, MAX_ITEMS)))
             if seen is None:
@@ -960,7 +1019,12 @@ def workflow_tools(
             try:
                 name = composer.add_my_step(code, STEP_AUTHOR)
             except WorkflowError as e:
-                return f"Not kept: {e}"
+                if runs is not None:
+                    runs.note(f"*The step was not added to My steps: {e}*")
+                return (
+                    f"Not kept: {e} There is no such step now: do not add it "
+                    "to the workflow, and tell the user it was not kept."
+                )
             return (
                 f"Kept as {name}: that is its name in a workflow, and the one "
                 "to tell the user. Put it in with add_step."
@@ -1172,7 +1236,10 @@ def build_report(script: str) -> str:
             return f"It does not build. {type(e).__name__}: {e}"
     found = list(dict.fromkeys(str(w.message) for w in caught))
     if not found:
-        return "It builds: every step can be created."
+        return (
+            "It builds: every step can be created. That is all it shows: "
+            "whether the steps work on the items only a run shows."
+        )
     return "It builds, with warnings: " + " | ".join(found)
 
 
@@ -1436,6 +1503,21 @@ class AgentSettings(QWidget):
                 "summarizing": self.summarizing.isChecked(),
                 "instructions": self.instructions.toPlainText().strip(),
             }
+            window = ((parse_model_params(params) if params else None) or {}).get(
+                "num_ctx"
+            )
+            if (
+                options["summarizing"]
+                and isinstance(window, int)
+                and window < MIN_SUMMARIZING_WINDOW
+            ):
+                raise ValueError(
+                    f"num_ctx {window} is too small to summarize in: the "
+                    "pane's tools and instructions fill most of it, so the "
+                    "agent would lose what its tools just told it and call "
+                    f"them again and again. Use {MIN_SUMMARIZING_WINDOW} or "
+                    "more, or untick Summarize."
+                )
         except ValueError as e:
             text = str(e)
             if "float" in text:
@@ -1731,7 +1813,7 @@ class AgentPane(QWidget):
         self._render()
         conversation = self.conversation
         runs = self.runs
-        runs.edited = False
+        runs.begin()
 
         def work() -> None:
             try:
@@ -1757,7 +1839,9 @@ class AgentPane(QWidget):
 
     def _on_progress(self, conversation: int, line: str) -> None:
         if conversation == self.conversation:
-            self.transcript.append(("step", line))
+            if line.startswith("agent: stopped at"):
+                self.runs.stopped = True
+            self.transcript.append(("step", in_pane_words(line)))
             self._render()
 
     def _set_busy(self, busy: bool) -> None:

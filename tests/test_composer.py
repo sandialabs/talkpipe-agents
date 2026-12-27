@@ -365,7 +365,7 @@ def test_the_parameters_reach_the_agent_and_are_remembered(
 ):
     settings = pane.agent_settings
     settings.temperature.setText("0.3")
-    settings.model_params.setText('{"num_ctx": 8192}')
+    settings.model_params.setText('{"num_ctx": 32768}')
     settings.max_turns.setValue(12)
     settings.max_seconds.setValue(90)
     settings.max_total_tokens.setValue(50_000)
@@ -376,7 +376,7 @@ def test_the_parameters_reach_the_agent_and_are_remembered(
         "source": "scripted",
         "model": "any",
         "temperature": 0.3,
-        "model_params": {"num_ctx": 8192},
+        "model_params": {"num_ctx": 32768},
         "max_turns": 12,
         "max_seconds": 90.0,
         "max_total_tokens": 50_000,
@@ -455,7 +455,8 @@ def test_the_instructions_teach_chatterlang():
 
 
 def test_the_build_report_says_what_running_would_hit():
-    assert agent_pane.build_report(SCRIPT) == "It builds: every step can be created."
+    assert agent_pane.build_report(SCRIPT).startswith("It builds: every step can be")
+    assert "only a run shows" in agent_pane.build_report(SCRIPT)
     bad = agent_pane.build_report(
         'INPUT FROM echo[data="a"] | lambda[expression="len(filename)"]'
     )
@@ -1002,3 +1003,60 @@ def test_the_chat_shows_tool_lines_and_empty_answers_as_they_are(pane):
     pane.transcript.append(("step", "agent → set_script({'x': '*.md'})"))
     pane._render()
     assert "*.md" in pane.view.toPlainText()
+
+
+# -- what a second newcomer ran into ------------------------------------------
+
+
+def test_the_pane_says_what_the_agent_did_not_do(window, pane, my_steps):
+    """Stopped by a limit, refused the items or told No, the model went on
+    to describe as done what was not: the pane says what happened."""
+    runs = agent_pane.RunRecord()
+    edit = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(
+            window.composer, lambda f: f(), runs=runs, read_items=lambda: False
+        )
+    }
+    runs.begin()
+    assert agent_pane.noted_answer("Done.", runs, False) == "Done."
+    said = edit["get_items"](step_id="n1")
+    assert said.startswith("Refused")
+    assert "guess" in said
+    window._may_load = lambda *a, **k: False  # the user presses No
+    said = edit["keep_my_step"](code=SHOUT.replace("shout_it", "declined_step"))
+    assert "Not kept" in said
+    assert "do not add it" in said
+    runs.stopped = True
+    answer = agent_pane.noted_answer("I set the workflow.", runs, False)
+    assert agent_pane.ITEMS_NOT_READ_NOTE in answer
+    assert "was not added to My steps: The user chose not to add" in answer
+    assert agent_pane.UNCHANGED_NOTE in answer
+    # a limit that stopped it after a change: the change is what is noted
+    runs.begin()
+    runs.stopped = runs.edited = True
+    answer = agent_pane.noted_answer("Done.", runs, False)
+    assert agent_pane.UNCHANGED_NOTE not in answer
+    assert agent_pane.NOT_RUN_NOTE in answer
+    # and the pane hears of the limit from the chat's own progress line
+    pane._on_progress(pane.conversation, "agent: stopped at the turns limit (1)")
+    assert pane.runs.stopped
+    assert pane.transcript[-1] == (
+        "step",
+        "agent: stopped at the Model calls limit (1)",
+    )
+    assert "Tokens limit" in agent_pane.in_pane_words("its total_tokens limit (1)")
+
+
+def test_summarizing_needs_a_window_with_room_for_the_tools(pane):
+    settings = pane.agent_settings
+    settings.summarizing.setChecked(True)
+    settings.model_params.setText('{"num_ctx": 8192}')
+    with pytest.raises(ValueError, match="too small to summarize"):
+        settings.options()
+    settings.model_params.setText('{"num_ctx": 16384}')
+    assert settings.options()["summarizing"]
+    settings.summarizing.setChecked(False)
+    settings.model_params.setText('{"num_ctx": 8192}')
+    assert settings.options()["model_params"] == {"num_ctx": 8192}
+    settings.restore_defaults()

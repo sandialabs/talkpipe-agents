@@ -82,8 +82,8 @@ SEARCH_YOUR_DOCUMENTS = AgentRecipe(
     """findingTool[name="search_docs", description="Search the indexed documents. Pass a short query in the words the documents would use; each result is a passage of one document.", script="| llmEmbed | searchLanceDB[path='./my_index', table_name='docs', limit=5]"];
 INPUT FROM askText[label="Your question about the documents"]
 | toDict[field_list="_:question"]
-| llmAgent[field="question", set_as="answer", judge=True, first_tool="search_docs", tools=["search_docs"], max_turns=6, system_prompt="Answer from the documents you find with search_docs. Name each document you used in words, as in (from garden.md), not with reference marks. If the documents do not answer the question, say so."]
-| extractProperty[property="answer"]
+| llmAgent[field="question", set_as="answer", judge=True, first_tool="search_docs", tools=["search_docs"], max_turns=10, system_prompt="Search at most three times, then answer. Answer from the documents you find with search_docs. Name each document you used in words, as in (from garden.md), not with reference marks. If the documents do not answer the question, say so."]
+| lambda[field="answer", expression="item or 'No answer: the agent used up its model calls searching, which usually means the documents do not say. Ask in other words, or raise max_turns on the llmAgent step.'"]
 | print""",
 )
 

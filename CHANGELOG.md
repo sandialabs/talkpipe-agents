@@ -114,6 +114,34 @@ the documentation:
   where the example notes come from without a clone; what the yellow
   test mark means and how to test a step; File ▸ New opens a tab.
 
+Found in a second newcomer's pass, on the branch with the above fixed:
+
+- **The pane says what the agent did not do.** Stopped by a limit before
+  it changed anything, the agent still answered "I've set the workflow"
+  (3 of 3) on an empty canvas; refused the items of a run, it gave a
+  value it had not seen (3 of 3); told No on a step it wrote, it
+  answered as if the step existed (2 of 2). The pane now adds its own
+  line under such an answer, the refusals tell the model not to guess,
+  and the instructions say a refused call did nothing.
+- **"It builds" no longer reads as "it works".** The build report says
+  that only a run shows whether the steps work, and the instructions
+  tell the agent to say the workflow has not been run.
+- **Summarizing in a window that is too small is refused.** With
+  `num_ctx` 8192 the pane's own tools and instructions left so little
+  room that the agent repeated the same tool calls up to its limit (7 of
+  18 messages). The pane asks for 16384 or more.
+- The limits are called what Agent settings calls them, in the progress
+  line too (*Model calls*, *Tokens*).
+- Recipe *search your documents*: a question the documents do not
+  answer printed nothing (the agent ran out of model calls searching);
+  it now has ten calls, is told to answer after three searches, and
+  the recipe itself prints a line saying so when no answer came.
+- Documentation: Time is in seconds and is overrun by the call under
+  way; limits are remembered between sessions; one request can take
+  several Undos; there is no stop button; Export of a tool-defining
+  recipe; the walkthroughs say where the model often differs from the
+  output shown.
+
 - The Agent pane's `fits_after` lists every segment that fits. It cut
   an alphabetical list at 60, so with talkpipe 1.5.0b1's new table steps
   `print` and everything after it went unmentioned. Segments that fit as
