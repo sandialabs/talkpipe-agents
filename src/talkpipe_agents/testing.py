@@ -305,6 +305,14 @@ class ScriptedJudge(FindingsJudge):
         self.batches: list[list[str]] = []
         self.prompts: list[str] = []
 
+    @classmethod
+    def io_signature(cls, params: Any) -> Any:
+        """The judge's signature with its default parameters: this
+        constructor takes none of them."""
+        from talkpipe.pipe.core import component_io
+
+        return component_io(FindingsJudge)
+
     def decide(
         self, prompt: str, labelled: list[tuple[str, Finding]]
     ) -> dict[str, Decision] | Verdict:

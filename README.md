@@ -13,6 +13,11 @@ This library exists to support workflows that need agentic tool use at specific,
 
 talkpipe-agents is a [Talkpipe](https://github.com/sandialabs/talkpipe) plugin built on [Strands Agents](https://strandsagents.com/), making it straightforward to create and incorporate agents and agentic tooling into talkpipe workflows.
 
+Here for the desktop app? The package adds an Agent pane and recipes to
+talkpipe's ChatterLang Composer: go straight to
+[In the ChatterLang Composer](docs/composer.md), which needs nothing from
+the sections below.
+
 ## Hello, world
 
 Needs Python 3.11 or newer, and a model that can call tools. The
@@ -24,6 +29,13 @@ providers too; see [Model providers](docs/model-providers.md).
 ```bash
 pip install talkpipe-agents
 ```
+
+Until 0.5.0 is released, that command installs 0.4, which predates what
+these pages say about talkpipe 1.5 and the Composer. To get the 0.5
+pre-release, name it: `pip install "talkpipe-agents>=0.5.0a1"` (the same
+requirement works with `uv pip install` and `uv add`). pip and uv then
+also accept the talkpipe 1.5 pre-release it requires; no `--pre` is
+needed.
 
 (To install from source, use a git clone, not a source archive, as
 described under [Development](#development).)
@@ -155,6 +167,15 @@ writes it to `chatterlang_ref.html`/`chatterlang_ref.txt`, and
   reply; a talkpipe search index put before the model as Strands
   memory (`SearchMemoryStore`); the session, judge and hook on their
   own; testing it offline with `ScriptedJudge`.
+- [Examples](docs/examples.md) — agent steps that do arithmetic,
+  answer from your own notes and use your own rules as tools, and what
+  to type into the Composer's Agent pane to build and change a pipeline.
+- [In the ChatterLang Composer](docs/composer.md) — what the
+  segments declare to talkpipe 1.5's tools (what each is for, types,
+  configured model, a check that tests the model), the Agent pane that
+  builds and changes a workflow on the Composer's canvas from a chat and
+  writes steps of your own, and the recipes with an agent in them that
+  the package adds to the Recipes tab.
 - [Design](docs/design.md) — how the package is structured, the reply
   hygiene both entry points share, where Strands fits, and where the
   layer came from.
@@ -180,13 +201,19 @@ Local development uses [uv](https://docs.astral.sh/uv/) against the committed
 `uv.lock`, so contributors share one reproducible set of versions:
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev --extra composer
 uv run pytest
 ```
 
 Tests run fully offline: the `scripted_model` fixture from
 `talkpipe_agents.testing` replays planned tool calls and answers as the
-model source `"scripted"`.
+model source `"scripted"`. The `composer` extra is there for the Agent
+pane's tests, which build real Qt widgets offscreen (no display is
+needed); without the extra those tests are skipped, not failed. The
+release checks run the suite a second time as
+`TALKPIPE_CHECK_SIGNATURES=1 pytest`, which makes every talkpipe component
+check the items it receives and emits against the types it declares, so
+a declaration that has drifted from the code fails a test.
 
 ### Code quality
 
@@ -205,7 +232,7 @@ the same checks on every commit, opt in once per clone with
 gate locally.
 
 **CI does not use the lockfile.** It installs with pip (`pip install -e
-'.[dev]'`) and resolves dependencies fresh, on purpose: that is what someone
+'.[dev,composer]'`) and resolves dependencies fresh, on purpose: that is what someone
 installing this package gets, so the build breaks when *they* would break. A
 dependency problem that only the lockfile hides is one we want CI to see.
 

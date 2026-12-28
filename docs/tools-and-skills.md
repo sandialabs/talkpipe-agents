@@ -161,7 +161,7 @@ the agent-facing bounds above.
 
 | Tool | What it does |
 |------|--------------|
-| `ask_user` | put one question to the human and return the answer (stdin by default; a UI binds its own prompt) |
+| `ask_user` | put one question to the human and return the answer (wherever the run is hosted: the terminal, a dialog in the Composer; a UI can bind its own prompt) |
 | `think` | a no-op scratchpad: an explicit place to reason between tool calls |
 | `calculator` | exact arithmetic (`+ - * / // % **`, math functions and constants) via a safe AST evaluator |
 | `current_time` | the current date and time, optionally in a named IANA timezone |
@@ -203,10 +203,13 @@ INPUT FROM "Book the meeting room for my next review."
 
 Run it in a terminal: the shipped tool prints the question and reads
 one line back, so the model calls `ask_user(question="When is your next
-review?")` and is told whatever you type, say `Tuesday at 10`. Without
-a terminal (piped input, a service) it is told that the user is not
-available and continues with what it has. A UI binds its own prompt
-instead:
+review?")` and is told whatever you type, say `Tuesday at 10`. It asks
+through talkpipe's `ask` (`talkpipe.pipe.interact`), so the question goes
+wherever the run is hosted: in the ChatterLang Composer a dialog asks it.
+Without anyone to ask (piped input, a service, a served workflow) it is
+told that the user is not available and continues with what it has; a
+user who declines (Cancel, Ctrl+D) is reported as declining. A UI of your
+own can bind its own prompt instead:
 
 ```python
 from talkpipe_agents import make_ask_user, register_agent_tool
@@ -395,9 +398,15 @@ and the numbers stay stable: deleting a note never renumbers the rest.
 INPUT FROM "Plan a two-day visit to Lisbon. Keep notes as you go, tidy them up, and finish with the plan."
 | llmAgent[source="ollama", model="gpt-oss",
            tools=["save_note", "read_notes", "summarize_notes",
-                  "update_note", "delete_note", "clear_notes"]]
+                  "update_note", "delete_note", "clear_notes"],
+           max_turns=20]
 | print
 ```
+
+`max_turns=20` gives the agent room: every note it saves, reads or
+revises is a model call, and the default of 8 runs out before the plan
+is written (the script then prints an empty line, and a warning says the
+agent stopped at its Model calls limit).
 
 One run of that script, call by call:
 

@@ -11,9 +11,9 @@ scenario here, or a reply the docs quote wrongly all fail.
 
 from __future__ import annotations
 
+import io
 import re
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, NamedTuple
 
 import pytest
@@ -273,8 +273,11 @@ def test_shipped_tool_example_runs_as_written(
 ):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "notes.txt").write_text(NOTES, encoding="utf-8")
-    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
-    monkeypatch.setattr("builtins.input", lambda prompt="": TYPED_ANSWER)
+    # a terminal where the reader types the answer (talkpipe asks there)
+    typed = io.StringIO(TYPED_ANSWER + "\n")
+    typed.isatty = lambda: True  # type: ignore[method-assign]
+    monkeypatch.setattr("sys.stdin", typed)
+    monkeypatch.setattr("sys.stderr", io.StringIO())
     monkeypatch.setattr("talkpipe.data.html.requests.get", _fake_get)
 
     example = EXAMPLES[tools]

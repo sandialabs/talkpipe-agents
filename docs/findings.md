@@ -297,6 +297,25 @@ step = LLMAgent(
 )
 ```
 
+`notes.idx` is an index that already exists, filled by talkpipe's
+indexing segments or with the index's own `add_document`; opening a
+path that holds none stops with `Fields must be provided when creating
+a new index`. Two things decide whether the store finds anything:
+
+- **The whole message is the query.** talkpipe's full-text indexes
+  (`WhooshFullTextIndex`, `SQLiteFullTextIndex`) return only documents
+  that contain every word of it, so a question written as a sentence
+  ("When is the car registration due?") usually finds nothing where the
+  keywords alone ("car registration") would. Nothing is injected then,
+  without a warning, and the agent is left to its tools. For questions
+  in plain language, pass a callable instead: one that searches a vector
+  index, or one that reduces the message to keywords before calling
+  `text_search`.
+- **`min_score` is on the index's own scale**, which differs between
+  index types and from one collection to the next. Print the scores of a few
+  searches (`index.text_search("car registration", 5)`) before choosing
+  a floor; leave it out to inject every hit.
+
 ## A first call before the agent
 
 Many questions are answered by the first call: a search for the

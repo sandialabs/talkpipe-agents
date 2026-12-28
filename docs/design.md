@@ -21,6 +21,9 @@ The package is small and each module has one role:
 | `hooks.py`    | `AgentHooks` — the Strands hook provider both entry points install: per-tool-call progress lines, and scrubbing of leaked tool-call syntax as Strands stores each message |
 | `replies.py`  | `ask_and_clean` — one prompt under a Strands `limits` budget, with the empty-reply retry — and `agent_limits` |
 | `support.py`  | the shared one-line-progress convention (`teller`) and reply cleanup primitives (`strip_think`, `strip_tool_leak`) |
+| `declared.py` | what the segments declare to talkpipe 1.5's tools — the category (`declare_category`), the markers for the configured model and source, and the check that tests the model — each with a no-op stand-in for an older talkpipe |
+| `recipes.py`  | the starter workflows with an agent in them that the Composer's Recipes tab lists, as plain data (`AGENT_RECIPES`) |
+| `composer.py` | the Composer's Agent pane (a `talkpipe.composer.plugins` entry point; imports Qt) and the `Recipe` objects of the `talkpipe.composer.recipes` entry point |
 | `testing.py`  | `ScriptedModel` and `scripted_source` — a Strands `Model` that replays scripted tool calls and answers and records what each tool call returned (`tool_results`), so applications test their agent wiring offline; the `scripted_model` pytest fixture is installed as a plugin; `ScriptedJudge`, a findings judge that decides by label |
 
 Two registries make the layer generic rather than bound to any one
@@ -34,7 +37,13 @@ For interactive use, `AgentChat` is the thin Python-side counterpart
 to the `llmAgent` segment: one instance per conversation, `ask()` per
 user message, the same model resolution, tool registry, limits, and
 reply hygiene. Long conversations can opt into LLM-summarized
-compaction (`summarizing=True`). A chat UI is just a loop around it.
+compaction (`summarizing=True`): when the context window is nearly
+full, the model summarizes all but the newest messages and the
+conversation carries on from the summary. That is Strands' context
+management, configured in `summarizing_context` to do only this (no
+shortening of tool results, no archive tool added to the agent), and to
+summarize before Strands' last resort drops messages unsummarized. A
+chat UI is just a loop around it.
 
 ## Reply hygiene
 

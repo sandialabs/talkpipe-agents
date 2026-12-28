@@ -10,12 +10,15 @@ tool the scripted model calls before answering.
 
 from __future__ import annotations
 
+import warnings
 from collections import deque
 
 import pytest
 from strands import tool
+from strands.types.exceptions import ContextWindowOverflowException
 from strands.types.tools import ToolContext
 from talkpipe.chatterlang import compiler
+from talkpipe.pipe import interact
 
 from talkpipe_agents import (
     AgentChat,
@@ -32,6 +35,7 @@ from talkpipe_agents import (
     resolve_agent_tools,
     strip_tool_leak,
 )
+from talkpipe_agents.hooks import AgentRetryStrategy
 from talkpipe_agents.testing import (
     ScriptedModel,
     ScriptedToolErrorWarning,
@@ -250,29 +254,115 @@ def test_still_empty_reply_yields_visible_notice(scripted_model):
     assert "no answer" in answer
 
 
+class _ContextFullOnce(ScriptedModel):
+    """Says its context window is full on its fifth model call, then
+    plays its script."""
+
+    seen = 0
+
+    async def stream(self, *args, **kwargs):
+        self.seen += 1
+        if self.seen == 5:
+            raise ContextWindowOverflowException("too long")
+        async for event in super().stream(*args, **kwargs):
+            yield event
+
+
+def test_a_summarizing_chat_summarizes_the_start_when_the_context_is_full():
+    """Through Strands' context_manager: its conversation_manager, which
+    this used, is deprecated and goes in strands 2.0."""
+    model = _ContextFullOnce()
+    for said in ("one", "two", "three", "four", "A SUMMARY", "five"):
+        model.say(said)
+    with scripted_source(model=model), warnings.catch_warnings():
+        # the scripted model has no context window: Strands says it assumes one
+        warnings.simplefilter("ignore", UserWarning)
+        warnings.simplefilter("error", DeprecationWarning)
+        chat = AgentChat(source="scripted", model="test", summarizing=True)
+        answers = [chat.ask(f"q{n}") for n in range(1, 6)]
+    assert answers == ["one", "two", "three", "four", "five"]
+    messages = chat._agent.messages
+    assert "A SUMMARY" in str(messages[:2])  # the start, summarized by the model
+    assert "one" not in str(messages)
+    assert [(m["role"], m["content"]) for m in messages[-2:]] == [
+        ("user", [{"text": "q5"}]),
+        ("assistant", [{"text": "five"}]),
+    ]
+    # only that: no archive of what was summarized, no tool to read it back
+    assert chat._agent.tool_names == []
+    # a chat that does not summarize keeps Strands' sliding window
+    with scripted_source(model=ScriptedModel()):
+        plain = AgentChat(source="scripted", model="test")
+    assert type(plain._agent.conversation_manager).__name__ == (
+        "SlidingWindowConversationManager"
+    )
+
+
+class _SmallWindow(ScriptedModel):
+    """A model with a small context window that, like Ollama with a
+    thinking model, reports far fewer prompt tokens than the stored
+    messages count (the scripted model reports none)."""
+
+    context_window_limit = 500
+
+
+def test_a_summarizing_chat_summarizes_before_strands_drops_messages():
+    """Strands drops the oldest messages once its own count of them fills
+    the window, whatever the provider reports; the summary goes first."""
+    long = " ".join(["word"] * 150)  # three of these pass 85% of the window
+    model = _SmallWindow()
+    for said in (
+        f"one {long}",
+        f"two {long}",
+        f"three {long}",
+        "A SUMMARY",
+        "four",
+        "five",
+    ):
+        model.say(said)
+    with scripted_source(model=model):
+        chat = AgentChat(source="scripted", model="test", summarizing=True)
+        answers = [chat.ask(f"q{n}") for n in range(1, 6)]
+    assert answers[3:] == ["four", "five"]
+    said = str(chat._agent.messages)
+    assert "A SUMMARY" in said
+    assert "elided" not in said  # nothing was dropped unsummarized
+
+
+def test_ollamas_num_ctx_is_the_context_window_a_summarizing_chat_fills():
+    model = build_agent_model("ollama", "any", params={"num_ctx": 4096})
+    assert model.context_window_limit == 4096
+
+
 class _UnparsedToolCallOnce(ScriptedModel):
     """Fails its first model call the way Ollama rejects a truncated
     tool call, then plays its script."""
 
     failed = False
+    error = (
+        "error parsing tool call: raw='{\"a\": 2', "
+        "err=unexpected end of JSON input (status code: -1)"
+    )
 
     async def stream(self, *args, **kwargs):
         if not self.failed:
             self.failed = True
-            raise RuntimeError(
-                "error parsing tool call: raw='{\"a\": 2', "
-                "err=unexpected end of JSON input (status code: -1)"
-            )
+            raise RuntimeError(self.error)
         async for event in super().stream(*args, **kwargs):
             yield event
 
 
 @pytest.fixture
 def no_retry_delay(monkeypatch):
-    async def instant(_seconds):
-        return None
+    """Retry at once. Set on the package's own strategy rather than on
+    Strands' internals, which moved (strands-agents 1.71 waits in
+    strands.retry, no longer in strands.event_loop._retry)."""
+    original = AgentRetryStrategy.__init__
 
-    monkeypatch.setattr("strands.event_loop._retry.asyncio.sleep", instant)
+    def instant(self, *args, **kwargs):
+        original(self, *args, **{**kwargs, "initial_delay": 0, "max_delay": 0})
+
+    monkeypatch.setattr(AgentRetryStrategy, "__init__", instant)
 
 
 def test_unparsed_tool_call_is_retried(no_retry_delay):
@@ -287,6 +377,20 @@ def test_unparsed_tool_call_is_retried(no_retry_delay):
         model.call("add", a=1, b=1).say("2")
         assert chat.ask("1 + 1?") == "2"
     assert added == [(2, 3), (1, 1)]
+
+
+def test_the_newer_wording_of_an_unparsed_tool_call_is_retried(no_retry_delay):
+    """Newer Ollama servers (and Ollama's cloud) word the same error
+    differently; it is retried all the same."""
+    model = _UnparsedToolCallOnce().call("add", a=4, b=4).say("8")
+    model.error = (
+        "the model returned a tool call that could not be parsed; retry the "
+        "request or try a different model (ref: 5e5e3b05) (status code: -1)"
+    )
+    with scripted_source(model=model):
+        chat = AgentChat(source="scripted", model="test", tools=["add"])
+        assert chat.ask("4 + 4?") == "8"
+    assert added[-1] == (4, 4)
 
 
 def test_other_model_errors_are_not_retried():
@@ -1025,6 +1129,34 @@ def test_think_tool_registered_and_inert(scripted_model):
 def test_ask_user_headless_default_degrades():
     # under pytest stdin is not a tty
     assert "not available" in make_ask_user()("Favorite color?")
+
+
+class _Answers(interact.InteractionHost):
+    """Answers each question with the next answer, or declines."""
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def ask(self, request):
+        self.asked.append((request.widget, request.props["label"]))
+        answer = self.answers.pop(0)
+        if answer is None:
+            raise interact.InteractionCancelled
+        return answer
+
+
+def test_ask_user_asks_through_talkpipes_host():
+    """The question goes to whatever hosts the run (a dialog in the
+    Composer, the terminal in a shell), and a declined one is reported."""
+    host = _Answers("blue", None)
+    interact.set_host(host)
+    try:
+        ask_user = make_ask_user()
+        assert ask_user("Favorite color?") == "blue"
+        assert "declined" in ask_user("Favorite number?")
+    finally:
+        interact.set_host(None)
+    assert host.asked == [("text", "Favorite color?"), ("text", "Favorite number?")]
 
 
 def test_resolve_passes_tool_objects_through():

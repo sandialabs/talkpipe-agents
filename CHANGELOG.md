@@ -5,6 +5,298 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- **Recipes with an agent in them.** The package adds five starter
+  workflows to the Composer's Recipes tab through talkpipe's
+  `talkpipe.composer.recipes` entry point: answering with tools, a rule
+  of your own as a `scriptTool`, checking a web page with the findings
+  loop, searching your documents with a `findingTool` and `first_tool`,
+  and sorting tickets with `ask_user` and a table on the Dashboard. They
+  run on sample data with the models set in Edit ▸ Settings, and the
+  Agent pane reads them like the built-in ones. The scripts are plain
+  data in `talkpipe_agents.recipes` (`AGENT_RECIPES`).
+- **The Agent pane writes steps of your own.** `how_to_write_a_step`
+  gives the agent the Composer's form for a step and `keep_my_step` hands
+  the file to the Composer, which shows you the code and lets you decide;
+  a kept step is one of *My steps*, and `get_workflow` lists them. The
+  pane is also an assistant of the Composer's *Ask your AI assistant for
+  a step*: **Send to Agent** passes the request to the pane.
+- **The agent can read the items of your last run** with `get_items`,
+  when **Let the agent read the items of the last run** is ticked in
+  Agent settings. It is off by default: the items are your data, sent to
+  the model.
+- The segments declare what they are for: all four are listed under
+  *Ask a language model* in the Composer, each with a title of its own
+  ("Let an agent answer, using tools") and words to find it by.
+  `declare_category` in `talkpipe_agents.declared` sets the attribute
+  older talkpipe releases ignore.
+
+### Changed
+
+- **The Agent pane answers "what can come next?" from talkpipe's types.**
+  `fits_after` now gives the agent what talkpipe works out, not a list of
+  names: the step, its parameters and what it emits, the segments that
+  fit after a change with talkpipe's note on the change to make (segments
+  with the same note share a line), and the rest under the headings of
+  the component list. When talkpipe says which segments ask for this
+  kind of item (after 1.5.0b1), they are listed apart from those that
+  take anything, each with its title and what it would emit.
+  The agent's instructions send it there to choose a next step and
+  whenever it is asked what could follow, which it used to answer from
+  memory. `find_components` also searches each component's title and the
+  words it declares it is found by, names each result's heading, and
+  lists every name by heading when there is no query;
+  `describe_component` adds the title, the heading, whether the step
+  asks or shows, and, with `after`, how it would fit after a step.
+- **`AgentChat(summarizing=True)` uses Strands' `context_manager`.** The
+  `conversation_manager` it passed is deprecated in strands-agents 1.71
+  and goes in 2.0, and warned on every summarizing chat. It still does
+  one thing: the model summarizes the start of the conversation, and
+  tool results are not shortened and no archive tool is added to the
+  agent (`summarizing_context` in `talkpipe_agents.chat`). When it does
+  so has changed. The summary used to wait for the provider to refuse a
+  conversation as too long, which Ollama never does (it cuts a long one
+  without saying so), so with Ollama nothing was ever summarized. Now
+  all but the newest four messages are summarized when Strands'
+  estimate reaches 85% of the model's context window, the values of
+  its own `"auto"` preset; with Ollama the window is `num_ctx` in the
+  model parameters. The summary is made before Strands' last resort
+  drops the oldest messages, which with a thinking model would
+  otherwise come first (`SummarizeBeforeDropping`). A model whose
+  window Strands does not know gets a one-time warning from Strands
+  that it assumes 200,000 tokens.
+- **`ask_user` asks through talkpipe's `ask`**, so the question goes
+  wherever the run is hosted: a dialog in the Composer, a typed line in a
+  terminal. A run nobody attends is told the user is not available, as
+  before, and a user who declines (Cancel, Ctrl+D) is reported as
+  declining. A callable given to `make_ask_user` still replaces it.
+
+### Fixed
+
+Found in a newcomer's pass over the Composer integration, following only
+the documentation:
+
+- **One Undo takes back a workflow the agent rewrote.** `set_script`
+  cleared the canvas and then drew the script, so the first Undo left an
+  empty canvas.
+- **A step the agent writes no longer fails on its first run.** A step
+  written to the Composer's form stores its result in a field, which
+  fails on items that are plain text, and the agent said such a workflow
+  built. Every edit now names a step that sets a field on plain items
+  ("Will fail when run"), `keep_my_step` says what the kept step needs,
+  and the instructions say to give the items a field first.
+- **The step gets the name you asked for.** `how_to_write_a_step` takes
+  the name; it was made from the description, and the agent then called
+  the step by a name it did not have.
+- **Renaming a result names the steps that still read it.** After
+  `set_params` changes a step's `set_as`, the reply lists the later
+  steps that still name the old field, which printed `None` before.
+- **The agent starts from the recipes, uses your own steps and reads
+  items once you allow it.** It was told to look these up and did not:
+  the pane now gives it the recipes with the first message of a chat,
+  and your steps and the permission to read items with every message.
+- **Several fixed texts become several items**: the instructions give
+  the `echo` with `delimiter` form (a line break in `data` made one
+  item); a model step with a job gets a `system_prompt` saying it; a
+  changed parameter keeps the rest of what it said; and the functions a
+  `lambda` has are listed.
+- Tool lines and your own messages show in the chat as they are (`*.md`
+  lost its star and turned the rest italic), an empty answer is said to
+  be one, and the limit that stops a message is called *Model calls*, as
+  in Agent settings.
+- Recipes: *search your documents* asks for the question once, in a
+  dialog (`askText`), where `prompt` left two places to type; its answer
+  names the documents in words; the ticket recipe's question quotes the
+  ticket. The two recipes that define a tool say that the Composer's
+  "input box is empty" notice is about the tool's step.
+- Documentation: how to choose a model in the Composer, step by step;
+  where the example notes come from without a clone; what the yellow
+  test mark means and how to test a step; File ▸ New opens a tab.
+
+Found in a second newcomer's pass, on the branch with the above fixed:
+
+- **The pane says what the agent did not do.** Stopped by a limit before
+  it changed anything, the agent still answered "I've set the workflow"
+  (3 of 3) on an empty canvas; refused the items of a run, it gave a
+  value it had not seen (3 of 3); told No on a step it wrote, it
+  answered as if the step existed (2 of 2). The pane now adds its own
+  line under such an answer, the refusals tell the model not to guess,
+  and the instructions say a refused call did nothing.
+- **"It builds" no longer reads as "it works".** The build report says
+  that only a run shows whether the steps work, and the instructions
+  tell the agent to say the workflow has not been run.
+- **Summarizing in a window that is too small is refused.** With
+  `num_ctx` 8192 the pane's own tools and instructions left so little
+  room that the agent repeated the same tool calls up to its limit (7 of
+  18 messages). The pane asks for 16384 or more.
+- The limits are called what Agent settings calls them, in the progress
+  line too (*Model calls*, *Tokens*).
+- Recipe *search your documents*: a question the documents do not
+  answer printed nothing (the agent ran out of model calls searching);
+  it now has ten calls, is told to answer after three searches, and
+  the recipe itself prints a line saying so when no answer came.
+- Documentation: Time is in seconds and is overrun by the call under
+  way; limits are remembered between sessions; one request can take
+  several Undos; there is no stop button; Export of a tool-defining
+  recipe; the walkthroughs say where the model often differs from the
+  output shown.
+
+- `scriptTool` and `findingTool` declare that they only set something up
+  (talkpipe's `declare_setup`, in talkpipe after 1.5.0b1), so the
+  Composer no longer takes a recipe that starts with one for a workflow
+  that reads typed input: no input box, no "input box is empty" notice,
+  and exports that do not read standard input.
+
+- The Agent pane's `fits_after` lists every segment that fits. It cut
+  an alphabetical list at 60, so with talkpipe 1.5.0b1's new table steps
+  `print` and everything after it went unmentioned. Segments that fit as
+  they are now go by name on one line.
+
+### Dependencies
+
+- talkpipe 1.5.0b1 is now the lowest talkpipe this works with, for the
+  Composer's recipes entry point, its step-writing and item-reading
+  plugin calls, and categories.
+- strands-agents 1.71 is now the lowest Strands this works with (it was
+  1.50), for the `context_manager` below. The lock moves from 1.61.1 to
+  1.71.0.
+
+## 0.5.0a2 (2026-12-14)
+
+### Changed
+
+- **The Composer's Agent pane no longer runs the workflow.** The
+  `test_run` tool, the Test runs setting and its dialog (all new in
+  0.5.0a1) are removed: a run can write and delete files or send mail,
+  so it happens only when the user presses Run. The pane passes the
+  result to the agent instead. A run that fails is announced in the
+  chat with a **Send run to agent** button, which sends the run's errors
+  and the end of its output and asks for a fix; and whatever the last
+  run printed goes with the user's next message, once. `get_output` now
+  shows the error lines of a long output before its end.
+  `workflow_tools` loses its `permit_run` parameter.
+- The Agent pane's `find_components` finds components by what they do.
+  It reads each component's documentation and parameters as well as its
+  name and summary, ranks a find in the name above one in the summary
+  above one in the documentation, and lets words that mean the same find
+  each other (ask and prompt, size and info, folder and directory). A
+  search limited to segments or to sources also names the best matches
+  of the other kind.
+- An answer that changed the workflow ends with a note that it has not
+  been run, and an answer to a failed run that left the workflow as it
+  was ends with a note that the run will fail again.
+- The agent's instructions now say that a workflow that builds is not
+  shown to work, that it must say so when it cannot do what was asked
+  instead of building something else, that `listFiles` emits path
+  strings and a `lambda` cannot touch the file system, and that a
+  question to the user is asked with `askFile`, `askText`, `askUrl` or
+  `askChoice` rather than `prompt`. They tell the agent that it cannot
+  run the workflow, never to say that it works, and to fix the cause a
+  run shows.
+- talkpipe 1.5.0a7 is now the lowest talkpipe this works with
+  (`talkpipe>=1.5.0a7`, for the dependency and the `composer` extra; it
+  was 1.5.0a6).
+- The Agent pane's `list_recipes` and `get_recipe` read the recipes that
+  Composer plugins and installed packages add, as well as the built-in
+  ones, through the plugin API that talkpipe 1.5.0a7 added.
+
+## 0.5.0a1 (2026-12-13)
+
+### Added
+
+- Declared types for talkpipe 1.5's tools. `llmAgent` takes text (the
+  item or its `field`) and emits the answer or sets it as `set_as`, with
+  `question_field` and `findings_as` declared when the findings loop is
+  on; `judgeFindings` declares the fields it reads (each may be missing)
+  and the judgements it sets; `scriptTool` and `findingTool` pass items
+  through. The ChatterLang compiler now reports, for instance, `set_as`
+  on a plain string, and the Composer marks where each step fits.
+- `model` and `source` of `llmAgent` and `judgeFindings` are marked as
+  read from the configuration, so the Composer shows the configured
+  model in the empty field.
+- A check for `llmAgent` and `judgeFindings`: the Composer's test mark
+  (or `talkpipe.catalog.check_step`) builds the step's model and has it
+  answer one short prompt, and says what is wrong when it cannot.
+- An Agent pane for talkpipe's ChatterLang Composer: a chat beside the
+  canvas that builds and changes the workflow. Its agent reads the
+  workflow, looks up the installed components and edits the canvas
+  through the Composer's plugin API, so every change is checked, drawn
+  and undoable, and it fixes the problems the Composer reports before it
+  answers. Its Agent settings work like an
+  `llmPrompt` step's form: an empty source or model follows Edit ▸
+  Settings, which the field and a note show (with a link there), and
+  one typed in is the pane's own. Temperature, model parameters, model
+  calls, time and token budgets, summarizing and extra instructions can
+  be set too. All of it is remembered, and a change carries the
+  conversation on.
+- The Agent pane's agent chooses models by your settings. It reads the
+  default chat and embedding models (`get_default_models`) before it
+  adds a step that needs one, and leaves model and source out where a
+  default is set. Where none is, it lists the providers' models
+  (`list_model_sources`, `list_models`, talkpipe 1.5's model listing),
+  picks one and says which; for a chat model it picks the one the pane
+  runs on. It also reads the Composer's recipes (`list_recipes`,
+  `get_recipe`) and adapts one that is close enough to the request.
+- The Agent pane's agent checks its work. Every edit's reply says whether
+  the workflow builds, so it catches what the canvas cannot see, such as
+  a `lambda` expression talkpipe refuses (`check_workflow` does the same
+  at any time). With the user's permission, which Agent settings ▸ Test
+  runs sets to ask each time (the default), allowed or never, it runs the
+  workflow as Run does and fixes it until the output is what was asked
+  for (`test_run`).
+- `docs/examples.md`: worked examples of agent steps in pipelines
+  (arithmetic and dates, questions about your notes, answers kept next
+  to their questions, a ChatterLang script and a Python function as
+  tools) and of building pipelines in the Agent pane, with sample notes.
+  `docs/examples/check_examples.py` runs them against a live model
+  and checks every answer.
+- A `composer` extra, which installs talkpipe's Composer.
+
+### Changed
+
+- talkpipe 1.5 is now required (`talkpipe>=1.5.0a6`, a pre-release until
+  1.5.0 is out); earlier releases are no longer supported.
+
+### Fixed
+
+- `ScriptedJudge` declares the judge's types; its signature named no
+  field, which failed under `TALKPIPE_CHECK_SIGNATURES=1`.
+- A tool call the model server could not parse is retried again with
+  newer Ollama servers and Ollama's cloud, whose error is worded
+  differently ("the model returned a tool call that could not be
+  parsed"); it used to end the run.
+- The Agent pane answers a message sent with no model set by saying
+  where to choose one (Agent settings, or Edit ▸ Settings) and opening
+  Agent settings, instead of talkpipe's advice for script parameters and
+  environment variables.
+- Documentation: how to install the 0.5 pre-release (a plain `pip install
+  talkpipe-agents` still gives 0.4, which has no `composer` extra); what
+  an install without the `composer` extra keeps; the development setup
+  now installs the `composer` extra, without which the Agent pane's tests
+  are skipped, and mentions `TALKPIPE_CHECK_SIGNATURES=1`; the sample
+  output of the side-by-side example matches what `formatItem` prints.
+- `docs/examples/check_examples.py` closes its Composer window when it is
+  done, so a passing run no longer ends in a Qt traceback.
+- The Agent pane reports a setting it cannot read, or a model it cannot
+  build, in plain words: the chat line no longer starts with the
+  exception's type (`ValueError:`), and bad model parameters are named
+  as the form labels them (`Model parameters: …`).
+- The notepad example on `docs/tools-and-skills.md` sets `max_turns=20`;
+  with the default of 8 the agent ran out of model calls while keeping
+  its notes and the script printed an empty answer.
+- Documentation: what `SearchMemoryStore` needs to find anything (an
+  index that exists, a query the index can match, since talkpipe's
+  full-text indexes want every word of the message, and a `min_score` on
+  the index's own scale); how to ask the Agent pane about a failed run so
+  that it reads the output; what the pane says when a message uses up its
+  model calls.
+- Release procedure: the security scan is written out as commands (the
+  scanners need an environment of their own; `safety` does not start in
+  the development environment), the build step says to install `build`
+  and `twine`, and the model check says what a run without a tool call
+  means.
+
 ## 0.4.1 (2026-12-13)
 
 ### Security

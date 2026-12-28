@@ -35,6 +35,7 @@ from talkpipe.chatterlang.compiler import compile as compile_script
 from talkpipe.chatterlang.registry import register_segment
 from talkpipe.pipe.core import AbstractSegment
 
+from .declared import declare_category
 from .findings import finding_tool
 from .tools import register_agent_tool
 
@@ -80,6 +81,11 @@ def make_script_tool(
 
 
 @register_segment("scriptTool")
+@declare_category(
+    "model",
+    title="Make a script a tool for an agent",
+    words="agent tool define register chatterlang",
+)
 class ScriptTool(AbstractSegment):
     """Define a chatterlang script as an agent tool and register it by
     name. Registration happens when the segment is constructed — at
@@ -87,6 +93,11 @@ class ScriptTool(AbstractSegment):
     as its own statement (ending in ``;``) ahead of the ``llmAgent``
     that names it. In a running pipeline the segment passes items
     through unchanged."""
+
+    #: It only defines the tool, when the script is built: a statement of it
+    #: alone asks for no input (talkpipe's ``declare_setup``, set this way
+    #: so that it also loads on a talkpipe without the decorator).
+    __setup__ = True
 
     def __init__(
         self,
@@ -108,6 +119,13 @@ class ScriptTool(AbstractSegment):
                 input_description=input_description or _INPUT_DOC,
             )
         )
+
+    @classmethod
+    def io_signature(cls, params: Any) -> Any:
+        """A pass-through, for talkpipe's tools (talkpipe 1.5 and later)."""
+        from talkpipe.pipe.signature import same
+
+        return same()
 
     def transform(self, input_iter: Iterable) -> Iterator:
         yield from input_iter
@@ -141,6 +159,11 @@ def make_finding_tool(
 
 
 @register_segment("findingTool")
+@declare_category(
+    "model",
+    title="Make a script a finding tool for an agent",
+    words="agent tool findings search evidence define register",
+)
 class FindingTool(AbstractSegment):
     """Define a chatterlang script as a finding tool and register it by
     name: every item the script emits (a string, a dict with
@@ -148,6 +171,11 @@ class FindingTool(AbstractSegment):
     ``llmAgent[judge=True]`` judges and accumulates. Registered at
     compile time like ``scriptTool``; in a running pipeline the segment
     passes items through unchanged."""
+
+    #: It only defines the tool, when the script is built: a statement of it
+    #: alone asks for no input (talkpipe's ``declare_setup``, set this way
+    #: so that it also loads on a talkpipe without the decorator).
+    __setup__ = True
 
     def __init__(
         self,
@@ -178,6 +206,13 @@ class FindingTool(AbstractSegment):
                 min_score=min_score,
             )
         )
+
+    @classmethod
+    def io_signature(cls, params: Any) -> Any:
+        """A pass-through, for talkpipe's tools (talkpipe 1.5 and later)."""
+        from talkpipe.pipe.signature import same
+
+        return same()
 
     def transform(self, input_iter: Iterable) -> Iterator:
         yield from input_iter

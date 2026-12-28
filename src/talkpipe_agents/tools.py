@@ -194,17 +194,35 @@ def resolve_agent_tools(specs: Iterable[Any] | str) -> list[Any]:
     return resolved
 
 
+_UNAVAILABLE = "(the user is not available to answer; continue with what you have)"
+_DECLINED = "(the user declined to answer; continue with what you have)"
+
+
 def _default_ask(question: str) -> str:
-    if sys.stdin is not None and sys.stdin.isatty():
-        return input(f"{question} ")
-    return "(the user is not available to answer; continue with what you have)"
+    """Put the question to whoever hosts the run, through talkpipe's
+    ``ask``: a dialog in the Composer, a typed line in a terminal. A run
+    nobody attends, or a user who declines, gets a note to carry on."""
+    try:
+        from talkpipe.pipe import interact
+    except ImportError:  # talkpipe before 1.5: the terminal or nobody
+        if sys.stdin is not None and sys.stdin.isatty():
+            return input(f"{question} ")
+        return _UNAVAILABLE
+    if not interact.get_host().can_ask:
+        return _UNAVAILABLE
+    try:
+        return str(interact.ask("text", label=question))
+    except interact.InteractionCancelled:
+        return _DECLINED
 
 
 def make_ask_user(ask: Callable[[str], str] | None = None) -> Any:
     """The ask-user tool, bound to *ask* — a callable that shows the
-    question to the human and returns their reply. Defaults to stdin
-    when interactive, a polite "user unavailable" answer when headless;
-    a UI passes its own callable (e.g. a modal prompt)."""
+    question to the human and returns their reply. Defaults to talkpipe's
+    ``ask``, which puts the question wherever the run is hosted (a dialog
+    in the Composer, a typed line in a terminal) and gives a polite "user
+    unavailable" answer when nobody is there; a UI of its own passes its
+    own callable (e.g. a modal prompt)."""
     ask = ask or _default_ask
 
     @strands_tool

@@ -30,7 +30,13 @@ design ("Putting Agents in their Place").
   (`AgentHooks`: progress lines + leak scrubbing as Strands stores
   messages), `replies.py` (`ask_and_clean` under Strands `limits`, with
   the empty-reply retry), `support.py` (`teller`, `strip_think`,
-  `strip_tool_leak`), `testing.py` (`ScriptedModel` + `scripted_source`,
+  `strip_tool_leak`), `declared.py` (what the
+  segments declare to talkpipe 1.5: categories, config markers, the model
+  check, a no-op fallback for older talkpipe), `recipes.py` (the agent
+  recipes for the Composer's Recipes tab, as plain data), `composer.py`
+  (the Agent pane, a `talkpipe.composer.plugins` entry point, and the
+  `RECIPES` of the `talkpipe.composer.recipes` entry point; imports Qt,
+  so only the Composer loads it), `testing.py` (`ScriptedModel` + `scripted_source`,
   the public offline model, and `ScriptedJudge`, the offline findings
   judge; `_pytest_plugin.py` exposes the model as the
   `scripted_model` fixture through the `pytest11` entry point).
@@ -40,7 +46,7 @@ design ("Putting Agents in their Place").
 ## Environment
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev,composer]'
 .venv/bin/pytest
 ```
 
@@ -70,12 +76,12 @@ Code quality — CI fails on any of these, so run them before pushing:
   `litellm`, or any `register_agent_model` source
   (`docs/model-providers.md`); keep docs and code provider-neutral. This workspace has
   no OpenAI/Anthropic keys, so live experiments use Ollama via
-  `TALKPIPE_OLLAMA_SERVER_URL` (`http://deeplearn:11434`); tests must
+  `TALKPIPE_OLLAMA_SERVER_URL` (the workspace notes give the address); tests must
   never require a live model of any provider.
 
 ## Workflow
 
-This repo is hosted on the deeplearn.local Gitea. The branch → commit →
+This repo is developed on a self-hosted server. The branch → commit →
 AGit merge request workflow, no-attribution rule, API-token review
 loop, and issue handling are defined globally in `~/.claude/CLAUDE.md`
 and apply here. MRs target `main`. Leave the checkout clean and on
