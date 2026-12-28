@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.5.0b1 (2026-12-28)
+
 ### Added
 
 - **Recipes with an agent in them.** The package adds five starter
