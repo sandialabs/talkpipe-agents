@@ -16,7 +16,9 @@ talkpipe-agents is a [Talkpipe](https://github.com/sandialabs/talkpipe) plugin b
 Here for the desktop app? The package adds an Agent pane and recipes to
 talkpipe's ChatterLang Composer: go straight to
 [In the ChatterLang Composer](docs/composer.md), which needs nothing from
-the sections below.
+the sections below. The pane works with any model that can call tools,
+but it builds workflows poorly with a small one: give it a large model
+([the figures](docs/examples.md#the-model)).
 
 ## Hello, world
 

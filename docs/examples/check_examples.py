@@ -352,7 +352,14 @@ class Pane:
             if composer.problems() or not composer.steps():
                 return
             composer.run()
-            self.wait(composer.is_running, "the run did not end", timeout)
+            try:
+                self.wait(composer.is_running, "the run did not end", timeout)
+            except TimeoutError:
+                # a workflow that waits for typed input never ends: stop it,
+                # or every example after this one waits on the same run
+                composer.stop()
+                self.wait(composer.is_running, "the run could not be stopped", 30)
+                raise
             if self.pane.run_button.isHidden():
                 return
             self.pane.send_run()

@@ -19,11 +19,38 @@ installed: see [Recipes](composer.md#recipes).
 ## The model
 
 The examples leave `source` and `model` out, so they use talkpipe's
-configured default. Any model that is good at calling tools will do. They
-were tested with OpenAI's gpt-oss 120B through Ollama, as
-`gpt-oss:120b-cloud` (Ollama's cloud copy; `gpt-oss:120b` when it runs on
-your own server). Each passed at least 95% of 20 runs (see
+configured default. No particular model is required: everything here
+works with any provider's model that can call tools. How well it works
+depends on the model's size, and on which half of the page you are in:
+
+- **Agent steps in a pipeline** (the first five examples) ask a model to
+  call one or two tools. A small model does that well.
+- **The Agent pane** asks a model to build a whole workflow: find the
+  components, set their parameters, connect the fields. A small model
+  does that poorly: it leaves the canvas empty, reads a field the items
+  do not have, or builds a search that finds nothing. Use a large model
+  for the pane.
+
+Measured with OpenAI's gpt-oss through Ollama, in two sizes: the 120B
+model as `gpt-oss:120b-cloud` (Ollama's cloud copy; `gpt-oss:120b` when it
+runs on your own server), 20 runs of each example, and the 20B model as
+`gpt-oss`, 5 runs of each. The two figures for the pane are with default
+models configured and with none (see
 [How these examples are tested](#how-these-examples-are-tested)):
+
+| Example | gpt-oss 120B | gpt-oss 20B |
+|---|---|---|
+| The five pipeline examples | 20 of 20 each | 5 of 5 each |
+| Pane 1: count the words | 20 of 20, 19 of 20 | 4 of 5, 4 of 5 |
+| Pane 2: an agent in the workflow | 19 of 20, 20 of 20 | 5 of 5, 5 of 5 |
+| Pane 3: summarize each note | 19 of 20, 19 of 20 | 5 of 5, 4 of 5 |
+| Pane 4: index the notes, then ask | 20 of 20, 19 of 20 | 1 of 5, 1 of 5 |
+
+So the larger model built every workflow right at least 19 times in 20,
+and the smaller one is not enough for the fourth walkthrough. These are
+two models from one family, not a ranking: with another provider, pick
+its large tool-calling model for the pane and expect similar. The
+settings for the larger one:
 
 ```bash
 export TALKPIPE_DEFAULT_MODEL_SOURCE=ollama
@@ -405,9 +432,10 @@ pane itself runs on.
   several (a rewritten workflow is one; a field renamed on three steps
   is three), so press Edit ▸ Undo until the canvas is as it was. **New
   chat** starts the conversation over without touching the canvas.
-- The fourth walkthrough is the hardest for a model: in a newcomer's
-  test it ran right three times in five. When a run fails, **Send run to
-  agent** is the next step, not a rewrite of the request.
+- The fourth walkthrough is the hardest for a model: a small one gets it
+  right about one time in five ([The model](#the-model)). When a run
+  fails, **Send run to agent** is the next step, not a rewrite of the
+  request; when the agent keeps building it wrongly, a larger model is.
 
 ## How these examples are tested
 
@@ -435,6 +463,10 @@ the agent keeps the configured chat model as its own, and the defaults
 are taken away before it starts. A run can then fail on a weak model the
 agent was free to pick; read such a failure for whether the workflow
 itself is right.
+
+A release is checked with the larger model of [The model](#the-model),
+where every example must pass at least 95% of its runs. A smaller model
+does not meet that for the pane; the table there says how far off it is.
 
 It prints a pass count per example, and the failures in full. The pane
 examples need the `composer` extra. The offline test suite checks only

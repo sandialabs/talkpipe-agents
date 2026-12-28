@@ -537,6 +537,38 @@ def test_without_a_chat_default_the_agent_is_told_its_own_model(window, monkeypa
     assert "mine" not in embedding
 
 
+def test_an_edit_says_when_a_step_has_no_model_and_none_is_the_default(
+    window, monkeypatch
+):
+    """It builds, and fails when run: the agent is told with the edit, not
+    only when it thinks of asking for the defaults."""
+    monkeypatch.setattr(agent_pane, "get_config", dict)
+    edit = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(
+            window.composer, lambda f: f(), chat_model=lambda: ("ollama", "mine")
+        )
+    }
+    start = 'INPUT FROM echo[data="q"] | '
+    said = edit["set_script"](script=start + 'llmAgent[tools=["calculator"]] | print')
+    assert "Will fail when run" in said
+    assert "llmAgent) has no model (model=) and no source (source=)" in said
+    assert 'list_models(kind="completion")' in said
+    assert "mine (source ollama)" in said
+    said = edit["set_script"](script=start + "llmEmbed | print")
+    assert 'list_models(kind="embedding")' in said
+    assert "mine" not in said
+    # a step that names its model, or a default to fall back to: nothing said
+    named = 'llmAgent[model="mine", source="ollama"] | print'
+    assert "has no model" not in edit["set_script"](script=start + named)
+    monkeypatch.setattr(
+        agent_pane,
+        "get_config",
+        lambda: {"default_model_name": "a-chat", "default_model_source": "ollama"},
+    )
+    assert "has no model" not in edit["set_script"](script=start + "llmAgent | print")
+
+
 def test_the_agent_can_list_the_sources_and_their_models(window, monkeypatch):
     sources = tools(window)["list_model_sources"]()
     assert "chat (completion): " in sources

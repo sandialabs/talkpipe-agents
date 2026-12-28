@@ -476,6 +476,65 @@ def field_warnings(composer: Composer) -> str:
     return " Will fail when run: " + " | ".join(found) if found else ""
 
 
+#: The settings a model parameter falls back to: (kind, what it names).
+MODEL_SETTINGS = {
+    TALKPIPE_MODEL_NAME: ("chat", "model"),
+    TALKPIPE_SOURCE: ("chat", "source"),
+    TALKPIPE_EMBEDDING_MODEL_NAME: ("embedding", "model"),
+    TALKPIPE_EMBEDDING_MODEL_SOURCE: ("embedding", "source"),
+}
+#: Model parameters that do not say which setting they fall back to.
+UNMARKED_MODELS = {
+    ("makeVectorDatabase", "embedding_model"): TALKPIPE_EMBEDDING_MODEL_NAME,
+    ("makeVectorDatabase", "embedding_source"): TALKPIPE_EMBEDDING_MODEL_SOURCE,
+}
+
+
+def model_warnings(composer: Composer, own: tuple[str, str] | None = None) -> str:
+    """What compiling does not see either: a step that leaves its model or
+    source out when no default is configured for it to fall back to. The
+    agent is told with the edit, because it does not always ask for the
+    defaults first. ``own`` is the (source, model) the agent runs on."""
+    found = []
+    kinds = set()
+    for step in composer.steps():
+        component = composer.component(step["name"], step["kind"])
+        if component is None:
+            continue
+        lacking: dict[str, list[str]] = {}
+        for param in component.params:
+            setting = param.configured_by or UNMARKED_MODELS.get(
+                (step["name"], param.name)
+            )
+            if setting not in MODEL_SETTINGS or _configured(setting):
+                continue
+            if not str(step["params"].get(param.name) or "").strip():
+                kind, what = MODEL_SETTINGS[setting]
+                lacking.setdefault(kind, []).append(f"{what} ({param.name}=)")
+        for kind, missing in lacking.items():
+            kinds.add(kind)
+            found.append(
+                f"{step['id']} ({step['name']}) has no "
+                + " and no ".join(missing)
+                + f", and no default {kind} model is set for it to fall back to"
+            )
+    if not found:
+        return ""
+    how = []
+    for kind in sorted(kinds):
+        listed = "completion" if kind == "chat" else kind
+        said = f'For a {kind} model call list_models(kind="{listed}") and pick one'
+        if kind == "chat" and own and all(own):
+            said += f": this chat runs on {own[1]} (source {own[0]}), which works"
+        how.append(said + ".")
+    return (
+        " Will fail when run: "
+        + " | ".join(found)
+        + ". Set both on each of these steps. "
+        + " ".join(how)
+    )
+
+
 def still_read(composer: Composer, step_id: str, before: Any) -> str:
     """Which other steps still name the field a step stored its result in,
     once its ``set_as`` has changed: they now read a field nobody sets."""
@@ -614,6 +673,7 @@ def workflow_tools(
             + " "
             + report
             + field_warnings(composer)
+            + model_warnings(composer, chat_model() if chat_model else None)
             + shared_conversations(composer)
         )
 
