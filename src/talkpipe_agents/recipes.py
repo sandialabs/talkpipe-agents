@@ -1,6 +1,6 @@
 """Starter workflows with an agent in them, for the Composer's Recipes tab.
 
-talkpipe's ChatterLang Composer (1.5.0b1 and later) lists the recipes that
+talkpipe's ChatterLang Composer (1.5.0b2 and later) lists the recipes that
 installed packages name in the ``talkpipe.composer.recipes`` entry point
 after its own. These are this package's: each puts ``llmAgent`` to work
 the way a real workflow would, with tools, the findings loop, a tool
@@ -44,9 +44,7 @@ RULE_AS_TOOL = AgentRecipe(
     "office's mileage rate (0.42 per km, with a 5.00 minimum per trip). The "
     "agent reads each expense claim, calls the tool for every trip in it "
     "and adds the amounts up with the calculator. Change the rate in the "
-    "tool's script. The tool is a step of its own, first on the canvas; a "
-    "notice in the Output that the input box is empty is about that step, "
-    "and the workflow has run.",
+    "tool's script. The tool is a step of its own, first on the canvas.",
     """scriptTool[name="mileage_allowance", description="The allowance for one trip, in euros, at the office rate: 0.42 per km and never less than 5.00. Pass the distance of one trip in km, as a number.", script="| cast[cast_type='float'] | lambda[expression='round(max(5.0, 0.42 * item), 2)']"];
 INPUT FROM echo[data="Two trips to the Delft site, 38 km each, and one to the airport, 71 km.|A 6 km trip to the post office.", delimiter="|"]
 | toDict[field_list="_:claim"]
@@ -77,8 +75,7 @@ SEARCH_YOUR_DOCUMENTS = AgentRecipe(
     "searches again with other words until the judged findings answer it. "
     "It asks for your question when it runs, and uses the embedding and "
     "language models set in Edit ▸ Settings. The tool is a step of its own, "
-    "first on the canvas; a notice in the Output that the input box is "
-    "empty is about that step, and the workflow has run.",
+    "first on the canvas.",
     """findingTool[name="search_docs", description="Search the indexed documents. Pass a short query in the words the documents would use; each result is a passage of one document.", script="| llmEmbed | searchLanceDB[path='./my_index', table_name='docs', limit=5]"];
 INPUT FROM askText[label="Your question about the documents"]
 | toDict[field_list="_:question"]

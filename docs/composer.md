@@ -8,7 +8,7 @@ chat that builds and changes the workflow on the canvas and can write a
 step of your own; and it adds [recipes](#recipes) with an agent in them to
 the Recipes tab.
 
-The package requires talkpipe 1.5.0b1 or later; the `composer` extra adds
+The package requires talkpipe 1.5.0b2 or later; the `composer` extra adds
 the Composer itself:
 
 ```bash
@@ -152,7 +152,7 @@ The agent works with the same Composer the user does:
   `cast[cast_type="path"]` before it"): they are first because which of
   them suit depends on what the items are, a file name or a sentence.
   Then the segments that fit as they are, by name under the headings of
-  the component list. With a talkpipe later than 1.5.0b1, the segments
+  the component list. The segments
   that ask for this kind of item are listed apart from those that take
   any item (the two shades of the component list), each with what it
   does and what it would emit; with that, the agent offers text steps
@@ -319,15 +319,9 @@ adapts them when you ask for something close.
 
 The two recipes that define a tool (`scriptTool`, `findingTool`) show it
 as a step of its own, first on the canvas, with "0 items": it defines
-the tool and passes nothing on. With talkpipe 1.5.0b1 the Composer takes
-it for a workflow that reads typed input, so the Output starts with a
-notice that "the input box is empty" and an input box appears under it.
-Ignore both: the recipe has run, and its results follow the notice. For
-the same reason Export describes such a workflow as one that reads its
-items from standard input (`--stdin`, "choose the next file"): the
-exported script runs as it is, with no input. A talkpipe later than
-1.5.0b1 knows from the two segments' own declaration that they only
-define something, and does neither.
+the tool and passes nothing on. The Composer knows from the two
+segments' own declaration that they only define something, so such a
+workflow shows no input box and its exported script reads no input.
 
 `ask_user` puts its question wherever the run is hosted: in the Composer
 a dialog asks it, in a terminal a typed line answers it, and in a run

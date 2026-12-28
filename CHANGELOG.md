@@ -40,7 +40,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   fit after a change with talkpipe's note on the change to make (segments
   with the same note share a line), and the rest under the headings of
   the component list. When talkpipe says which segments ask for this
-  kind of item (after 1.5.0b1), they are listed apart from those that
+  kind of item, they are listed apart from those that
   take anything, each with its title and what it would emit.
   The agent's instructions send it there to choose a next step and
   whenever it is asked what could follow, which it used to answer from
@@ -108,8 +108,7 @@ the documentation:
 - Recipes: *search your documents* asks for the question once, in a
   dialog (`askText`), where `prompt` left two places to type; its answer
   names the documents in words; the ticket recipe's question quotes the
-  ticket. The two recipes that define a tool say that the Composer's
-  "input box is empty" notice is about the tool's step.
+  ticket.
 - Documentation: how to choose a model in the Composer, step by step;
   where the example notes come from without a clone; what the yellow
   test mark means and how to test a step; File ▸ New opens a tab.
@@ -143,7 +142,7 @@ Found in a second newcomer's pass, on the branch with the above fixed:
   output shown.
 
 - `scriptTool` and `findingTool` declare that they only set something up
-  (talkpipe's `declare_setup`, in talkpipe after 1.5.0b1), so the
+  (talkpipe's `declare_setup`), so the
   Composer no longer takes a recipe that starts with one for a workflow
   that reads typed input: no input box, no "input box is empty" notice,
   and exports that do not read standard input.
@@ -155,9 +154,10 @@ Found in a second newcomer's pass, on the branch with the above fixed:
 
 ### Dependencies
 
-- talkpipe 1.5.0b1 is now the lowest talkpipe this works with, for the
+- talkpipe 1.5.0b2 is now the lowest talkpipe this works with, for the
   Composer's recipes entry point, its step-writing and item-reading
-  plugin calls, and categories.
+  plugin calls, categories, the segments `fits_after` says ask for a
+  kind of item, and `declare_setup`.
 - strands-agents 1.71 is now the lowest Strands this works with (it was
   1.50), for the `context_manager` below. The lock moves from 1.61.1 to
   1.71.0.
