@@ -36,6 +36,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Python 3.14 and 3.15 are tested and listed.** CI runs the tests on
+  3.11 to 3.15, as talkpipe's does, and the package's classifiers name
+  both.
+
 - **The docs say what model size the Agent pane needs.** Any
   tool-calling model works; a small one builds workflows poorly. The
   examples page gives the measured pass counts for gpt-oss 120B and 20B,
