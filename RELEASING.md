@@ -127,6 +127,11 @@ its own, and the preparation starts again afterwards.
    QT_QPA_PLATFORM=offscreen python docs/examples/check_examples.py --only pane --no-defaults --repeat 5
    ```
 
+   Use the large model that `docs/examples.md` names under "The model":
+   a small one does not meet the bar for the pane, and that is
+   documented there, not a finding. When the figures in that table are
+   to be renewed, run both sizes and use `--repeat 20` for the large one.
+
    Both exit 0 (every example passed at least 95% of its runs). Read each
    failure the script prints: a workflow that is built wrongly is a
    finding, a right workflow whose model answered badly is noted in the

@@ -32,6 +32,15 @@ which one. Set it once for all of them, in the Composer:
 3. Do the same for `default_model_name`, with a model that can call tools
    (with Ollama, one you have pulled, typed as `ollama list` shows it:
    `gpt-oss:latest`, say).
+   Any tool-calling model runs the recipes and the agent steps. The
+   Agent pane builds workflows, which takes a large model: with a small
+   one it works, but it often builds a workflow wrongly or leaves the
+   canvas empty. With gpt-oss, the 120B model (`gpt-oss:120b-cloud`, or
+   `gpt-oss:120b` on your own server) got each walkthrough right at
+   least 19 times in 20 and the 20B one (`gpt-oss:latest`) as few as 1
+   in 5; the figures are under [The model](examples.md#the-model). To
+   keep a small model for the steps and give the pane a large one, set
+   the pane's own in [Agent settings](#agent-settings).
 4. The recipes that search documents also need an embedding model:
    `default_embedding_model_source` and `default_embedding_model_name`
    (with Ollama, `nomic-embed-text` after `ollama pull nomic-embed-text`).

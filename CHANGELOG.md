@@ -36,6 +36,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The docs say what model size the Agent pane needs.** Any
+  tool-calling model works; a small one builds workflows poorly. The
+  examples page gives the measured pass counts for gpt-oss 120B and 20B,
+  and the Composer guide and README point to it.
+
 - **The Agent pane answers "what can come next?" from talkpipe's types.**
   `fits_after` now gives the agent what talkpipe works out, not a list of
   names: the step, its parameters and what it emits, the segments that
@@ -79,6 +84,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Found in a newcomer's pass over the Composer integration, following only
 the documentation:
 
+- **The example checker stops a run that never ends.** A workflow that
+  waits for typed input used to hold every example after it;
+  `check_examples.py` now stops it and counts one failure.
 - **A step with no model is named with the edit.** With no default
   model configured, the agent sometimes wrote a model step without
   `model` and `source` and never asked what the defaults were, so the
