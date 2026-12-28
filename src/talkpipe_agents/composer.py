@@ -770,7 +770,7 @@ def workflow_tools(
 
             # Every fit is listed: a cut-off alphabetical list hid print.
             yes = [(n, f) for n, f in fits if f["status"] == "yes"]
-            # talkpipe before 1.5.0b2 does not say which ask for these items
+            # a talkpipe that does not say which ask for these items gets one list
             told = any("specific" in f for _, f in yes)
             lines = [
                 f"{step_id} is {shown}" + (f" and emits {emitted}." if emitted else ".")

@@ -788,7 +788,7 @@ def test_segments_made_for_the_items_come_before_those_that_take_anything(
     )
     assert anything < said.index("  Choose items and fields: toDict")
     assert "scale" not in said
-    # talkpipe 1.5.0b1 does not say which are specific: one list, by heading
+    # a talkpipe that does not say which are specific: one list, by heading
     for each in fits.values():
         del each["specific"]
     said = tools(window)["fits_after"](step_id=echo)
