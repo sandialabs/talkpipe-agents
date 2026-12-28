@@ -142,6 +142,12 @@ Found in a second newcomer's pass, on the branch with the above fixed:
   recipe; the walkthroughs say where the model often differs from the
   output shown.
 
+- `scriptTool` and `findingTool` declare that they only set something up
+  (talkpipe's `declare_setup`, in talkpipe after 1.5.0b1), so the
+  Composer no longer takes a recipe that starts with one for a workflow
+  that reads typed input: no input box, no "input box is empty" notice,
+  and exports that do not read standard input.
+
 - The Agent pane's `fits_after` lists every segment that fits. It cut
   an alphabetical list at 60, so with talkpipe 1.5.0b1's new table steps
   `print` and everything after it went unmentioned. Segments that fit as

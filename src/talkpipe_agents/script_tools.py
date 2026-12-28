@@ -94,6 +94,11 @@ class ScriptTool(AbstractSegment):
     that names it. In a running pipeline the segment passes items
     through unchanged."""
 
+    #: It only defines the tool, when the script is built: a statement of it
+    #: alone asks for no input (talkpipe's ``declare_setup``, set this way
+    #: so that it also loads on a talkpipe without the decorator).
+    __setup__ = True
+
     def __init__(
         self,
         name: Annotated[str, "The tool name, as referenced in llmAgent[tools=[...]]"],
@@ -166,6 +171,11 @@ class FindingTool(AbstractSegment):
     ``llmAgent[judge=True]`` judges and accumulates. Registered at
     compile time like ``scriptTool``; in a running pipeline the segment
     passes items through unchanged."""
+
+    #: It only defines the tool, when the script is built: a statement of it
+    #: alone asks for no input (talkpipe's ``declare_setup``, set this way
+    #: so that it also loads on a talkpipe without the decorator).
+    __setup__ = True
 
     def __init__(
         self,

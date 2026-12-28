@@ -127,3 +127,14 @@ def test_declared_types_hold_when_the_segments_run(monkeypatch, scripted_model):
     judge = ScriptedJudge(keep=lambda finding: finding.text == "x")
     [item] = judge([{"question": "q", "findings": ["x", "y"]}])
     assert [j["keep"] for j in item["judged"]] == [True, False]
+
+
+def test_the_tool_definitions_ask_for_no_input():
+    """A recipe that starts with one was taken for a workflow that reads
+    typed input. Read by talkpipe's ``is_setup`` (after 1.5.0b1)."""
+    from talkpipe_agents.script_tools import FindingTool, ScriptTool
+    from talkpipe_agents.segments import LLMAgent
+
+    assert ScriptTool.__setup__ is True
+    assert FindingTool.__setup__ is True
+    assert not getattr(LLMAgent, "__setup__", False)

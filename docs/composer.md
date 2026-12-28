@@ -325,7 +325,9 @@ notice that "the input box is empty" and an input box appears under it.
 Ignore both: the recipe has run, and its results follow the notice. For
 the same reason Export describes such a workflow as one that reads its
 items from standard input (`--stdin`, "choose the next file"): the
-exported script runs as it is, with no input.
+exported script runs as it is, with no input. A talkpipe later than
+1.5.0b1 knows from the two segments' own declaration that they only
+define something, and does neither.
 
 `ask_user` puts its question wherever the run is hosted: in the Composer
 a dialog asks it, in a terminal a typed line answers it, and in a run
