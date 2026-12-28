@@ -79,6 +79,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Found in a newcomer's pass over the Composer integration, following only
 the documentation:
 
+- **A step with no model is named with the edit.** With no default
+  model configured, the agent sometimes wrote a model step without
+  `model` and `source` and never asked what the defaults were, so the
+  workflow built and failed when run. Every edit's reply now names such
+  a step, says to pick a listed model, and names the model the chat
+  itself runs on.
 - **One Undo takes back a workflow the agent rewrote.** `set_script`
   cleared the canvas and then drew the script, so the first Undo left an
   empty canvas.
