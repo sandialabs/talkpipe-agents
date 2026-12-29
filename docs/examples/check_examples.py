@@ -359,7 +359,9 @@ class Pane:
                 # or every example after this one waits on the same run
                 composer.stop()
                 self.wait(composer.is_running, "the run could not be stopped", 30)
-                raise
+                raise TimeoutError(
+                    f"the run did not end\n--- script:\n{composer.script()}"
+                ) from None
             if self.pane.run_button.isHidden():
                 return
             self.pane.send_run()
@@ -400,8 +402,9 @@ def check_scenario(pane: Pane, name: str, typed: dict[str, str]) -> tuple[bool, 
             else:
                 failures += [f"missing {m}" for m in wanted(output, plain(script))]
         if failures:
+            earlier = "".join(f"--- built before it:\n{s}\n" for s in scripts[:-1])
             return False, (
-                f"after {example!r}: {failures}\n--- script:\n{script}\n"
+                f"after {example!r}: {failures}\n{earlier}--- script:\n{script}\n"
                 f"--- output:\n{output}\n--- pane:\n{pane.transcript()}"
             )
     return True, "\n--- then:\n".join(scripts)

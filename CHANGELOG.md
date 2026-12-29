@@ -13,6 +13,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Agent pane: a search workflow that finds nothing is caught as it is
+  built.** Asked to index documents and then answer from the index, the
+  agent sometimes built workflows that ran without an error and answered
+  "No relevant information found". Each cause is now reported to it with
+  the edit that makes it, so it corrects the workflow before answering:
+  an index step that does not store the text it embeds
+  (`metadata_field_list` without it, or a `toDict` that dropped it); a
+  search that names a table the index on disk does not have; and which
+  field of the incoming item a search step reads the question from. A
+  workflow that starts with `prompt` gets a note that it waits for typed
+  input. The pane's instructions say the same. With no default models
+  set, the "index the notes, then ask" walkthrough went from 12 of 20
+  to 20 of 20 runs on the same day and model.
 - **Agent pane: no false "Will fail when run" for a step with a default
   model of its own.** With no default model configured, an edit warned
   about every step that left its model out, including a step whose

@@ -569,6 +569,78 @@ def test_an_edit_says_when_a_step_has_no_model_and_none_is_the_default(
     assert "has no model" not in edit["set_script"](script=start + "llmAgent | print")
 
 
+def test_an_edit_says_when_an_index_does_not_store_the_text_it_embeds(window):
+    """It builds and runs, and every later search finds documents with no
+    text in them: the agent is told with the edit."""
+    edit = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(window.composer, lambda f: f())
+    }
+    start = (
+        'INPUT FROM echo[data="notes/*.md"] | listFiles | readFile '
+        '| llmEmbed[field="content", set_as="vector", model="m", source="ollama"] '
+        '| addToLanceDB[path="/tmp/i", table_name="notes"'
+    )
+    said = edit["set_script"](script=start + ', metadata_field_list="source,title"]')
+    assert "does not store the text" in said
+    assert "'content'" in said
+    assert "metadata_field_list" in said
+    # the text is stored (also under another name), or everything is: nothing said
+    for kept in (
+        ', metadata_field_list="content,source"]',
+        ', metadata_field_list="source, content:text"]',
+        "]",
+    ):
+        assert "does not store the text" not in edit["set_script"](script=start + kept)
+    # the text dropped before the index step, which then stores what is left
+    dropped = start.replace(
+        "| addToLanceDB", '| toDict[field_list="vector,source,title"] | addToLanceDB'
+    )
+    assert "does not store the text" in edit["set_script"](script=dropped + "]")
+
+
+def test_an_edit_says_when_a_search_names_a_table_the_index_does_not_have(
+    window, tmp_path
+):
+    """It runs and finds nothing: the index was written to another table."""
+    import lancedb
+
+    path = str(tmp_path / "index")
+    lancedb.connect(path).create_table("notes", [{"id": "a", "vector": [0.0, 1.0]}])
+    edit = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(window.composer, lambda f: f())
+    }
+    ask = (
+        'INPUT FROM echo[data="q"] | toDict[field_list="_:text"] '
+        f'| ragToText[path="{path}", content_field="text", embedding_model="m", '
+        'embedding_source="ollama", completion_model="c", completion_source="ollama"'
+    )
+    said = edit["set_script"](script=ask + "] | print")
+    assert "has no table 'docs'" in said
+    assert 'table_name="notes"' in said
+    assert "has no table" not in edit["set_script"](
+        script=ask + ', table_name="notes"] | print'
+    )
+    # which field of the incoming item the question is read from, every time
+    assert "takes the question from the field 'text'" in said
+    # an index that is not there yet: nothing to compare with
+    missing = ask.replace(path, str(tmp_path / "later"))
+    assert "has no table" not in edit["set_script"](script=missing + "] | print")
+
+
+def test_an_edit_notes_that_prompt_waits_for_typed_input(window):
+    edit = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(window.composer, lambda f: f())
+    }
+    assert "waits for typed input" in edit["set_script"](
+        script="INPUT FROM prompt | print"
+    )
+    said = edit["set_script"](script='INPUT FROM echo[data="q"] | print')
+    assert "waits for typed input" not in said
+
+
 def test_a_step_with_a_default_of_its_own_is_not_said_to_lack_a_model(monkeypatch):
     """A component may fall back to its own default when none is configured
     (ConfiguredBy("default_model_name", "its-own")): it runs, so no warning."""
