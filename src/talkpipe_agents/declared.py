@@ -44,7 +44,7 @@ def declare_category(
     category: str, *, title: str = "", words: str = ""
 ) -> Callable[[_C], _C]:
     """What a segment is for: its category, the title a list for people
-    gives it and more words to find it by (talkpipe 1.5.0b1 and later).
+    gives it and more words to find it by (talkpipe 1.5.0 and later).
 
     Set as the ``__category__`` attribute, which talkpipe's
     ``declare_category`` also sets and which older releases ignore, so

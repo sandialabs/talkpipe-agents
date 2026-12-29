@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- **Requires talkpipe 1.5.0 or later**, the released version, in place
+  of the 1.5 pre-releases. The documentation no longer tells you to name
+  a pre-release when installing.
+
 ### Fixed
 
 - **Agent pane: no false "Will fail when run" for a step with a default
