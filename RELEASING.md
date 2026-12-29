@@ -131,6 +131,9 @@ its own, and the preparation starts again afterwards.
    a small one does not meet the bar for the pane, and that is
    documented there, not a finding. When the figures in that table are
    to be renewed, run both sizes and use `--repeat 20` for the large one.
+   Run one check at a time: each pane example clears `/tmp/notes_index`
+   when it starts, so a second check running beside the first makes its
+   search example fail.
 
    Both exit 0 (every example passed at least 95% of its runs). Read each
    failure the script prints: a workflow that is built wrongly is a

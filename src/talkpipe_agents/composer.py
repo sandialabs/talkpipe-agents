@@ -23,6 +23,7 @@ Nothing here runs outside the Composer: the module imports Qt.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import warnings
@@ -146,7 +147,7 @@ How to work:
 - Every edit tool replies with the Composer's problems and with whether the workflow builds (every step created as Run would create it). Fix whatever they report, and do not answer until the last edit says it builds without problems. check_workflow tells you the same at any time.
 - llmPrompt keeps one conversation across all the items it receives unless multi_turn=False, so every answer sees the earlier items. For a separate answer per item (a summary, a label, an extraction) set multi_turn=False. A model step that has a job needs a system_prompt that says it ("Summarize the note in one sentence."): without one the model simply replies to the text it is given, at any length.
 - Leave a parameter out to keep its default.
-- Models: before you add a step that uses a model (a chat model: llmPrompt, llmAgent, ragToText, ...; an embedding model: llmEmbed, makeVectorDatabase, searchVectorDatabase, ragToText, ...), call get_default_models. For a kind whose default is set, leave that step's model and source parameters out: they fall back to the default. For a kind with no default, call list_models for that kind, pick one model of the right kind from the list, set it and its source on every step that needs that kind, and tell the user which you picked. For a chat model, pick the one get_default_models says this chat runs on when the list shows it: it is known to work, and many listed models are small or slow. Never use a model name that list_models did not show. If the user names a model, use that one. Steps that write and search the same index must use the same embedding model.
+- Models: before you add a step that uses a model (a chat model: llmPrompt, llmAgent, ragToText, ...; an embedding model: llmEmbed, makeVectorDatabase, searchVectorDatabase, ragToText, ...), call get_default_models. For a kind whose default is set, leave that step's model and source parameters out: they fall back to the default. For a kind with no default, call list_models for that kind, pick one model of the right kind from the list, set it and its source on every step that needs that kind, and tell the user which you picked. For a chat model, pick the one get_default_models says this chat runs on when the list shows it: it is known to work, and many listed models are small or slow. Never use a model name that list_models did not show. If the user names a model, use that one. Steps that write and search the same index must use the same embedding model. An index must store the text it embeds, or a search finds documents with nothing to answer from: keep the embedded field (content) in addToLanceDB's metadata_field_list, and search the table_name the index was written to. The content_field of ragToText (and query_field of searchVectorDatabase) names the field of the incoming item that holds the question, not a field of the stored documents: after toDict[field_list=\"_:text\"] it is \"text\".
 - Answer briefly: say what you changed, or what you would need to know.
 
 ChatterLang, in short:
@@ -370,6 +371,34 @@ ITEMS_NOT_READ_NOTE = (
 )
 
 
+#: What the pane asks the agent when it answered past a warning.
+LEFT_WRONG = (
+    "(From the Composer, not from the user.) The workflow as you left it "
+    "still has this:{left} Fix each of these now with the edit tools. Leave "
+    "one only if the user asked for exactly that, and then say so. Then "
+    "answer the user's last message again, in full: they see only this "
+    "answer, not your earlier one."
+)
+
+
+def left_wrong(composer: Composer) -> str:
+    """What is still wrong with the workflow once the agent has answered:
+    the Composer's problems and the pane's own warnings. An edit's reply
+    tells the agent each of them, and now and then it answers all the same.
+    A workflow that takes typed lines (``prompt``) is a conversation, so
+    its one shared conversation is not counted."""
+    problems = composer.problems()
+    chats = any(s["name"] == "prompt" for s in composer.steps())
+    return (
+        (" Problems: " + "; ".join(problems) + "." if problems else "")
+        + field_warnings(composer)
+        + index_warnings(composer)
+        + table_warnings(composer)
+        + model_warnings(composer)
+        + ("" if chats else shared_conversations(composer))
+    )
+
+
 def noted_answer(answer: str, runs: RunRecord, told_of_failure: bool) -> str:
     """``answer`` with the pane's own notes on what the agent may not say:
     that the workflow it just changed has not been run, that it answered a
@@ -474,6 +503,147 @@ def field_warnings(composer: Composer) -> str:
             "or clear set_as (if the step allows that) to emit the result itself."
         )
     return " Will fail when run: " + " | ".join(found) if found else ""
+
+
+def _unquoted(value: Any) -> str:
+    return str(value or "").strip("'\" ")
+
+
+def index_warnings(composer: Composer) -> str:
+    """What compiling and a run do not show: an index that keeps the vectors
+    of a text and not the text. ``addToLanceDB`` stores the fields its
+    ``metadata_field_list`` names, or the whole item without one; when the
+    field that was embedded is not among them, every later search finds
+    documents with nothing in them to answer from."""
+    steps = composer.steps()
+    embedded: list[str] = []
+    for step in steps:
+        field = _unquoted(step["params"].get("field"))
+        if step["name"] == "llmEmbed" and field not in ("", "_", *embedded):
+            embedded.append(field)
+    found = []
+    for step in steps:
+        if step["name"] != "addToLanceDB" or not embedded:
+            continue
+        text = embedded[0]
+        start = f"{step['id']} (addToLanceDB) does not store the text it indexes: "
+        why = (
+            f"{text!r}, the field that was embedded, so a search of this index "
+            "finds documents with no text to answer from. "
+        )
+        listed = _unquoted(step["params"].get("metadata_field_list"))
+        if listed:
+            stored = {part.split(":")[0].strip() for part in listed.split(",")}
+            if stored.isdisjoint(embedded):
+                found.append(
+                    f'{start}metadata_field_list="{listed}" leaves out {why}'
+                    f"Add {text!r} to metadata_field_list"
+                )
+            continue
+        # no list: the whole item is stored, so the text must still be in it
+        received = str(step.get("receives") or "")
+        fields = set(re.findall(r"(\w+):", received))
+        if "{" in received and "..." not in received and fields.isdisjoint(embedded):
+            found.append(
+                f"{start}the items it receives ({received}) no longer have {why}"
+                f"Keep {text!r} in the items up to this step"
+            )
+    return " Will not work: " + " | ".join(found) + "." if found else ""
+
+
+#: Steps that search a LanceDB index, which name its path and table.
+INDEX_SEARCHERS = (
+    "ragToText",
+    "ragToBinaryAnswer",
+    "ragToScore",
+    "searchVectorDatabase",
+    "searchLanceDB",
+)
+#: Steps that write one.
+INDEX_WRITERS = ("addToLanceDB", "makeVectorDatabase")
+
+
+def table_warnings(composer: Composer) -> str:
+    """A search of an index that is on disk, in a table the index does not
+    have: it runs and finds nothing. Usually the index was written with one
+    table name in an earlier workflow and is searched with the default."""
+    steps = composer.steps()
+    written = {
+        _unquoted(s["params"].get("path")) for s in steps if s["name"] in INDEX_WRITERS
+    }
+    found = []
+    for step in steps:
+        if step["name"] not in INDEX_SEARCHERS:
+            continue
+        path = _unquoted(step["params"].get("path"))
+        if not path or "://" in path or path in written or not os.path.isdir(path):
+            continue
+        table = _unquoted(step["params"].get("table_name"))
+        if not table:
+            component = composer.component(step["name"], step["kind"])
+            param = component.param("table_name") if component else None
+            table = _unquoted(param.default if param else "")
+        tables = sorted(
+            name.removesuffix(".lance")
+            for name in os.listdir(path)
+            if name.endswith(".lance")
+        )
+        if not table or not tables or table in tables:
+            continue
+        fix = (
+            f'Set table_name="{tables[0]}" on the step'
+            if len(tables) == 1
+            else "Set table_name to the one that was written"
+        )
+        found.append(
+            f"{step['id']} ({step['name']}) searches the table {table!r}, but "
+            f"the index at {path} has no table {table!r}: it has "
+            + ", ".join(repr(name) for name in tables)
+            + f". {fix}"
+        )
+    return " Will find nothing: " + " | ".join(found) + "." if found else ""
+
+
+#: The parameter of a search step that names the question's field.
+QUESTION_FIELDS = {
+    "ragToText": "content_field",
+    "ragToBinaryAnswer": "content_field",
+    "ragToScore": "content_field",
+    "searchVectorDatabase": "query_field",
+}
+
+
+def question_notes(composer: Composer) -> str:
+    """Where each search step takes its question from. The parameter's name
+    (``content_field``) reads like a field of the stored documents, and a
+    model that takes it for one searches with an empty or made-up field."""
+    found = []
+    for step in composer.steps():
+        param = QUESTION_FIELDS.get(step["name"])
+        field = _unquoted(step["params"].get(param)) if param else ""
+        if field and field != "_":
+            found.append(
+                f"{step['id']} ({step['name']}) takes the question from the "
+                f"field {field!r} of each item it receives ({param}=): that "
+                "field must hold the user's question. It is not a field of "
+                "the stored documents"
+            )
+    return " Note: " + " | ".join(found) + "." if found else ""
+
+
+def typed_input_notes(composer: Composer) -> str:
+    """A workflow that starts with ``prompt`` waits for the user to type,
+    and keeps asking: right when they asked for that, a mistake when they
+    gave the text to use."""
+    waiting = [s["id"] for s in composer.steps() if s["name"] == "prompt"]
+    if not waiting:
+        return ""
+    return (
+        f" Will wait when run: {', '.join(waiting)} (prompt) waits for typed "
+        "input and keeps asking for more, so the run does not end by itself. "
+        "Keep it only if the user asked to type the text in; when they gave "
+        'the text (a question, a topic), replace it with echo[data="..."] now.'
+    )
 
 
 #: The settings a model parameter falls back to: (kind, what it names).
@@ -676,6 +846,10 @@ def workflow_tools(
             + " "
             + report
             + field_warnings(composer)
+            + index_warnings(composer)
+            + table_warnings(composer)
+            + question_notes(composer)
+            + typed_input_notes(composer)
             + model_warnings(composer, chat_model() if chat_model else None)
             + shared_conversations(composer)
         )
@@ -1277,10 +1451,12 @@ def shared_conversations(composer: Composer) -> str:
     if not shared:
         return ""
     return (
-        f" Note: llmPrompt {', '.join(shared)} keeps one conversation across "
-        "all its items, so each answer also sees the earlier items (a later "
-        "item's summary then covers the earlier items too). Set "
-        "multi_turn=False unless that is what the user wants."
+        f" Will mix the items: llmPrompt {', '.join(shared)} keeps one "
+        "conversation across all its items, so each answer also sees the "
+        "earlier items (the second file's summary then covers the first file "
+        "too). Set multi_turn=False on it now, before you answer; leave it "
+        "only if the user asked for one conversation that runs across the "
+        "items."
     )
 
 
@@ -1880,7 +2056,14 @@ class AgentPane(QWidget):
 
         def work() -> None:
             try:
-                answer = noted_answer(chat.ask(message), runs, told_of_failure)
+                answer = chat.ask(message)
+                # an edit that left something wrong: ask once, not for ever
+                left = (
+                    self.on_ui(lambda: left_wrong(self.composer)) if runs.edited else ""
+                )
+                if left and conversation == self.conversation:
+                    answer = chat.ask(LEFT_WRONG.format(left=left))
+                answer = noted_answer(answer, runs, told_of_failure)
             except Exception as e:  # the model failed: say so in the pane
                 self._failed.emit(conversation, f"{type(e).__name__}: {e}")
             else:

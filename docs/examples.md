@@ -27,9 +27,9 @@ depends on the model's size, and on which half of the page you are in:
   call one or two tools. A small model does that well.
 - **The Agent pane** asks a model to build a whole workflow: find the
   components, set their parameters, connect the fields. A small model
-  does that poorly: it leaves the canvas empty, reads a field the items
-  do not have, or builds a search that finds nothing. Use a large model
-  for the pane.
+  does that less reliably: now and then it leaves the canvas empty,
+  reads a field the items do not have, or builds an answer step with no
+  search in it. Use a large model for the pane.
 
 Measured with OpenAI's gpt-oss through Ollama, in two sizes: the 120B
 model as `gpt-oss:120b-cloud` (Ollama's cloud copy; `gpt-oss:120b` when it
@@ -41,13 +41,16 @@ models configured and with none (see
 | Example | gpt-oss 120B | gpt-oss 20B |
 |---|---|---|
 | The five pipeline examples | 20 of 20 each | 5 of 5 each |
-| Pane 1: count the words | 20 of 20, 19 of 20 | 4 of 5, 4 of 5 |
-| Pane 2: an agent in the workflow | 19 of 20, 20 of 20 | 5 of 5, 5 of 5 |
-| Pane 3: summarize each note | 19 of 20, 19 of 20 | 5 of 5, 4 of 5 |
-| Pane 4: index the notes, then ask | 20 of 20, 19 of 20 | 1 of 5, 1 of 5 |
+| Pane 1: count the words | 20 of 20, 20 of 20 | 3 of 5, 5 of 5 |
+| Pane 2: an agent in the workflow | 20 of 20, 20 of 20 | 5 of 5, 4 of 5 |
+| Pane 3: summarize each note | 20 of 20, 20 of 20 | 5 of 5, 4 of 5 |
+| Pane 4: index the notes, then ask | 20 of 20, 20 of 20 | 4 of 5, 4 of 5 |
 
-So the larger model built every workflow right at least 19 times in 20,
-and the smaller one is not enough for the fourth walkthrough. These are
+So the larger model built every workflow right in every run, and the
+smaller one got about one pane run in six wrong (34 of 40). Figures like
+these move from day to day with a hosted model: the pane tells the agent
+what is wrong with a workflow as it builds it and sends it back once to
+anything it leaves standing, which is what keeps them steady. These are
 two models from one family, not a ranking: with another provider, pick
 its large tool-calling model for the pane and expect similar. The
 settings for the larger one:
@@ -431,8 +434,8 @@ pane itself runs on.
   several (a rewritten workflow is one; a field renamed on three steps
   is three), so press Edit ▸ Undo until the canvas is as it was. **New
   chat** starts the conversation over without touching the canvas.
-- The fourth walkthrough is the hardest for a model: a small one gets it
-  right about one time in five ([The model](#the-model)). When a run
+- The fourth walkthrough is the hardest for a model, and a small one
+  gets the pane's workflows wrong more often ([The model](#the-model)). When a run
   fails, **Send run to agent** is the next step, not a rewrite of the
   request; when the agent keeps building it wrongly, a larger model is.
 
@@ -466,6 +469,8 @@ itself is right.
 A release is checked with the larger model of [The model](#the-model),
 where every example must pass at least 95% of its runs. A smaller model
 does not meet that for the pane; the table there says how far off it is.
+Run one check at a time: every pane example clears the index folder of
+the fourth walkthrough when it starts.
 
 It prints a pass count per example, and the failures in full. The pane
 examples need the `composer` extra. The offline test suite checks only

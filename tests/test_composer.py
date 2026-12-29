@@ -205,6 +205,34 @@ def test_the_agent_edits_steps_and_the_user_can_undo(window, pane, scripted_mode
     assert [s["name"] for s in window.composer.steps()] == ["echo", "print"]
 
 
+def test_the_agent_is_sent_back_once_to_what_it_left_wrong(
+    window, pane, scripted_model
+):
+    """A warning that came with an edit is sometimes answered past: the pane
+    asks once more before the user sees the answer, and only once."""
+    mixed = 'INPUT FROM echo[data="a,b"] | llmPrompt[model="m", source="ollama", system_prompt="Summarize."] | print'
+    scripted_model.call("set_script", script=mixed)
+    scripted_model.say("Done, each item is summarized on its own.")
+    scripted_model.say("I left it as it was.")
+    pane.send("Summarize each item.")
+    wait(pane)
+    # the edit, the answer, and the pane's one question about what is left
+    assert len(scripted_model.prompts) == 3
+    sent = scripted_model.prompts[2][-1]["content"][0]["text"]
+    assert "keeps one conversation" in sent
+    assert "not from the user" in sent
+    assert pane.transcript[-1][1].startswith("I left it as it was.")
+    # nothing left wrong: the first answer stands
+    scripted_model.call(
+        "set_script",
+        script=mixed.replace('"Summarize."', '"Summarize.", multi_turn=False'),
+    )
+    scripted_model.say("Done.")
+    pane.send("Again.")
+    wait(pane)
+    assert len(scripted_model.prompts) == 5
+
+
 def test_the_selected_step_goes_with_the_message(window, pane, scripted_model):
     window.composer.import_script(SCRIPT)
     first = window.composer.steps()[0]["id"]
@@ -489,6 +517,9 @@ def test_edits_note_an_llm_prompt_that_shares_one_conversation(window):
         script='INPUT FROM echo[data="a,b"] | llmPrompt[system_prompt="x"] | print'
     )
     assert "keeps one conversation" in said
+    # said as what goes wrong and what to do now, not as a remark
+    assert "Will mix the items" in said
+    assert "Set multi_turn=False on it now" in said
     said = found["set_script"](
         script='INPUT FROM echo[data="a,b"] | llmPrompt[multi_turn=False] | print'
     )
@@ -567,6 +598,78 @@ def test_an_edit_says_when_a_step_has_no_model_and_none_is_the_default(
         lambda: {"default_model_name": "a-chat", "default_model_source": "ollama"},
     )
     assert "has no model" not in edit["set_script"](script=start + "llmAgent | print")
+
+
+def test_an_edit_says_when_an_index_does_not_store_the_text_it_embeds(window):
+    """It builds and runs, and every later search finds documents with no
+    text in them: the agent is told with the edit."""
+    edit = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(window.composer, lambda f: f())
+    }
+    start = (
+        'INPUT FROM echo[data="notes/*.md"] | listFiles | readFile '
+        '| llmEmbed[field="content", set_as="vector", model="m", source="ollama"] '
+        '| addToLanceDB[path="/tmp/i", table_name="notes"'
+    )
+    said = edit["set_script"](script=start + ', metadata_field_list="source,title"]')
+    assert "does not store the text" in said
+    assert "'content'" in said
+    assert "metadata_field_list" in said
+    # the text is stored (also under another name), or everything is: nothing said
+    for kept in (
+        ', metadata_field_list="content,source"]',
+        ', metadata_field_list="source, content:text"]',
+        "]",
+    ):
+        assert "does not store the text" not in edit["set_script"](script=start + kept)
+    # the text dropped before the index step, which then stores what is left
+    dropped = start.replace(
+        "| addToLanceDB", '| toDict[field_list="vector,source,title"] | addToLanceDB'
+    )
+    assert "does not store the text" in edit["set_script"](script=dropped + "]")
+
+
+def test_an_edit_says_when_a_search_names_a_table_the_index_does_not_have(
+    window, tmp_path
+):
+    """It runs and finds nothing: the index was written to another table."""
+    import lancedb
+
+    path = str(tmp_path / "index")
+    lancedb.connect(path).create_table("notes", [{"id": "a", "vector": [0.0, 1.0]}])
+    edit = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(window.composer, lambda f: f())
+    }
+    ask = (
+        'INPUT FROM echo[data="q"] | toDict[field_list="_:text"] '
+        f'| ragToText[path="{path}", content_field="text", embedding_model="m", '
+        'embedding_source="ollama", completion_model="c", completion_source="ollama"'
+    )
+    said = edit["set_script"](script=ask + "] | print")
+    assert "has no table 'docs'" in said
+    assert 'table_name="notes"' in said
+    assert "has no table" not in edit["set_script"](
+        script=ask + ', table_name="notes"] | print'
+    )
+    # which field of the incoming item the question is read from, every time
+    assert "takes the question from the field 'text'" in said
+    # an index that is not there yet: nothing to compare with
+    missing = ask.replace(path, str(tmp_path / "later"))
+    assert "has no table" not in edit["set_script"](script=missing + "] | print")
+
+
+def test_an_edit_notes_that_prompt_waits_for_typed_input(window):
+    edit = {
+        t.tool_name: t
+        for t in agent_pane.workflow_tools(window.composer, lambda f: f())
+    }
+    assert "waits for typed input" in edit["set_script"](
+        script="INPUT FROM prompt | print"
+    )
+    said = edit["set_script"](script='INPUT FROM echo[data="q"] | print')
+    assert "waits for typed input" not in said
 
 
 def test_a_step_with_a_default_of_its_own_is_not_said_to_lack_a_model(monkeypatch):
