@@ -508,6 +508,9 @@ def model_warnings(composer: Composer, own: tuple[str, str] | None = None) -> st
             )
             if setting not in MODEL_SETTINGS or _configured(setting):
                 continue
+            # a component with a default of its own runs without the setting
+            if getattr(param, "configured_default", ""):
+                continue
             if not str(step["params"].get(param.name) or "").strip():
                 kind, what = MODEL_SETTINGS[setting]
                 lacking.setdefault(kind, []).append(f"{what} ({param.name}=)")

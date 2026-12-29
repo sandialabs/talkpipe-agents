@@ -5,6 +5,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- **Agent pane: no false "Will fail when run" for a step with a default
+  model of its own.** With no default model configured, an edit warned
+  about every step that left its model out, including a step whose
+  component falls back to a default it declares itself (as
+  talkpipe-vault's search and answer segments do). Such a step runs, so
+  it is no longer named.
+
 ## 0.5.0b1 (2026-12-28)
 
 ### Added

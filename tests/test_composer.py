@@ -569,6 +569,30 @@ def test_an_edit_says_when_a_step_has_no_model_and_none_is_the_default(
     assert "has no model" not in edit["set_script"](script=start + "llmAgent | print")
 
 
+def test_a_step_with_a_default_of_its_own_is_not_said_to_lack_a_model(monkeypatch):
+    """A component may fall back to its own default when none is configured
+    (ConfiguredBy("default_model_name", "its-own")): it runs, so no warning."""
+    from types import SimpleNamespace as Of
+
+    monkeypatch.setattr(agent_pane, "get_config", dict)
+
+    def composer(default):
+        param = Of(
+            name="chat_model",
+            configured_by="default_model_name",
+            configured_default=default,
+        )
+        return Of(
+            steps=lambda: [
+                {"id": "s1", "name": "ask", "kind": "segment", "params": {}}
+            ],
+            component=lambda name, kind: Of(params=[param]),
+        )
+
+    assert "s1 (ask) has no model" in agent_pane.model_warnings(composer(""))
+    assert agent_pane.model_warnings(composer("its-own")) == ""
+
+
 def test_the_agent_can_list_the_sources_and_their_models(window, monkeypatch):
     sources = tools(window)["list_model_sources"]()
     assert "chat (completion): " in sources
