@@ -205,6 +205,34 @@ def test_the_agent_edits_steps_and_the_user_can_undo(window, pane, scripted_mode
     assert [s["name"] for s in window.composer.steps()] == ["echo", "print"]
 
 
+def test_the_agent_is_sent_back_once_to_what_it_left_wrong(
+    window, pane, scripted_model
+):
+    """A warning that came with an edit is sometimes answered past: the pane
+    asks once more before the user sees the answer, and only once."""
+    mixed = 'INPUT FROM echo[data="a,b"] | llmPrompt[model="m", source="ollama", system_prompt="Summarize."] | print'
+    scripted_model.call("set_script", script=mixed)
+    scripted_model.say("Done, each item is summarized on its own.")
+    scripted_model.say("I left it as it was.")
+    pane.send("Summarize each item.")
+    wait(pane)
+    # the edit, the answer, and the pane's one question about what is left
+    assert len(scripted_model.prompts) == 3
+    sent = scripted_model.prompts[2][-1]["content"][0]["text"]
+    assert "keeps one conversation" in sent
+    assert "not from the user" in sent
+    assert pane.transcript[-1][1].startswith("I left it as it was.")
+    # nothing left wrong: the first answer stands
+    scripted_model.call(
+        "set_script",
+        script=mixed.replace('"Summarize."', '"Summarize.", multi_turn=False'),
+    )
+    scripted_model.say("Done.")
+    pane.send("Again.")
+    wait(pane)
+    assert len(scripted_model.prompts) == 5
+
+
 def test_the_selected_step_goes_with_the_message(window, pane, scripted_model):
     window.composer.import_script(SCRIPT)
     first = window.composer.steps()[0]["id"]
@@ -489,6 +517,9 @@ def test_edits_note_an_llm_prompt_that_shares_one_conversation(window):
         script='INPUT FROM echo[data="a,b"] | llmPrompt[system_prompt="x"] | print'
     )
     assert "keeps one conversation" in said
+    # said as what goes wrong and what to do now, not as a remark
+    assert "Will mix the items" in said
+    assert "Set multi_turn=False on it now" in said
     said = found["set_script"](
         script='INPUT FROM echo[data="a,b"] | llmPrompt[multi_turn=False] | print'
     )

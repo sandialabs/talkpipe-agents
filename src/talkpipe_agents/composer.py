@@ -371,6 +371,34 @@ ITEMS_NOT_READ_NOTE = (
 )
 
 
+#: What the pane asks the agent when it answered past a warning.
+LEFT_WRONG = (
+    "(From the Composer, not from the user.) The workflow as you left it "
+    "still has this:{left} Fix each of these now with the edit tools. Leave "
+    "one only if the user asked for exactly that, and then say so. Then "
+    "answer the user's last message again, in full: they see only this "
+    "answer, not your earlier one."
+)
+
+
+def left_wrong(composer: Composer) -> str:
+    """What is still wrong with the workflow once the agent has answered:
+    the Composer's problems and the pane's own warnings. An edit's reply
+    tells the agent each of them, and now and then it answers all the same.
+    A workflow that takes typed lines (``prompt``) is a conversation, so
+    its one shared conversation is not counted."""
+    problems = composer.problems()
+    chats = any(s["name"] == "prompt" for s in composer.steps())
+    return (
+        (" Problems: " + "; ".join(problems) + "." if problems else "")
+        + field_warnings(composer)
+        + index_warnings(composer)
+        + table_warnings(composer)
+        + model_warnings(composer)
+        + ("" if chats else shared_conversations(composer))
+    )
+
+
 def noted_answer(answer: str, runs: RunRecord, told_of_failure: bool) -> str:
     """``answer`` with the pane's own notes on what the agent may not say:
     that the workflow it just changed has not been run, that it answered a
@@ -611,10 +639,10 @@ def typed_input_notes(composer: Composer) -> str:
     if not waiting:
         return ""
     return (
-        f" Note: {', '.join(waiting)} (prompt) waits for typed input when the "
-        "workflow runs and keeps asking for more. Keep it only if the user "
-        "asked to type the text in; when they gave the text (a question, a "
-        'topic), start with echo[data="..."] instead.'
+        f" Will wait when run: {', '.join(waiting)} (prompt) waits for typed "
+        "input and keeps asking for more, so the run does not end by itself. "
+        "Keep it only if the user asked to type the text in; when they gave "
+        'the text (a question, a topic), replace it with echo[data="..."] now.'
     )
 
 
@@ -1423,10 +1451,12 @@ def shared_conversations(composer: Composer) -> str:
     if not shared:
         return ""
     return (
-        f" Note: llmPrompt {', '.join(shared)} keeps one conversation across "
-        "all its items, so each answer also sees the earlier items (a later "
-        "item's summary then covers the earlier items too). Set "
-        "multi_turn=False unless that is what the user wants."
+        f" Will mix the items: llmPrompt {', '.join(shared)} keeps one "
+        "conversation across all its items, so each answer also sees the "
+        "earlier items (the second file's summary then covers the first file "
+        "too). Set multi_turn=False on it now, before you answer; leave it "
+        "only if the user asked for one conversation that runs across the "
+        "items."
     )
 
 
@@ -2026,7 +2056,14 @@ class AgentPane(QWidget):
 
         def work() -> None:
             try:
-                answer = noted_answer(chat.ask(message), runs, told_of_failure)
+                answer = chat.ask(message)
+                # an edit that left something wrong: ask once, not for ever
+                left = (
+                    self.on_ui(lambda: left_wrong(self.composer)) if runs.edited else ""
+                )
+                if left and conversation == self.conversation:
+                    answer = chat.ask(LEFT_WRONG.format(left=left))
+                answer = noted_answer(answer, runs, told_of_failure)
             except Exception as e:  # the model failed: say so in the pane
                 self._failed.emit(conversation, f"{type(e).__name__}: {e}")
             else:

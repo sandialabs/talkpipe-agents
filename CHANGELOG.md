@@ -22,10 +22,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`metadata_field_list` without it, or a `toDict` that dropped it); a
   search that names a table the index on disk does not have; and which
   field of the incoming item a search step reads the question from. A
-  workflow that starts with `prompt` gets a note that it waits for typed
+  workflow that starts with `prompt` is told that it waits for typed
   input. The pane's instructions say the same. With no default models
   set, the "index the notes, then ask" walkthrough went from 12 of 20
   to 20 of 20 runs on the same day and model.
+- **Agent pane: the agent is sent back, once, to what it left wrong.**
+  An edit's reply tells the agent what is wrong with the workflow (a
+  problem the Composer found, a step with no model, an `llmPrompt` that
+  will mix its items, an index without its text). Now and then it
+  answered all the same. When its answer leaves any of these standing,
+  the pane asks it once more to fix them, or to say why one must stay,
+  before you see the answer. The note about one shared conversation now
+  says what goes wrong ("Will mix the items") and is not counted for a
+  workflow that takes typed lines, which is a conversation.
 - **Agent pane: no false "Will fail when run" for a step with a default
   model of its own.** With no default model configured, an edit warned
   about every step that left its model out, including a step whose
