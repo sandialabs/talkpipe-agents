@@ -1,6 +1,6 @@
 """Starter workflows with an agent in them, for the Composer's Recipes tab.
 
-talkpipe's ChatterLang Composer (1.5.0b2 and later) lists the recipes that
+talkpipe's ChatterLang Composer (1.5.0 and later) lists the recipes that
 installed packages name in the ``talkpipe.composer.recipes`` entry point
 after its own. These are this package's: each puts ``llmAgent`` to work
 the way a real workflow would, with tools, the findings loop, a tool

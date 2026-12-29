@@ -32,12 +32,10 @@ providers too; see [Model providers](docs/model-providers.md).
 pip install talkpipe-agents
 ```
 
-Until 0.5.0 is released, that command installs 0.4, which predates what
-these pages say about talkpipe 1.5 and the Composer. To get the 0.5
-pre-release, name it: `pip install "talkpipe-agents>=0.5.0a1"` (the same
-requirement works with `uv pip install` and `uv add`). pip and uv then
-also accept the talkpipe 1.5 pre-release it requires; no `--pre` is
-needed.
+These pages describe talkpipe-agents 0.5.0 and later, which requires
+talkpipe 1.5.0 or later; 0.4 predates what they say about talkpipe 1.5
+and the Composer. On an older install,
+`pip install --upgrade talkpipe-agents` brings both up to date.
 
 (To install from source, use a git clone, not a source archive, as
 described under [Development](#development).)

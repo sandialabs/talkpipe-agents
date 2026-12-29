@@ -8,7 +8,7 @@ chat that builds and changes the workflow on the canvas and can write a
 step of your own; and it adds [recipes](#recipes) with an agent in them to
 the Recipes tab.
 
-The package requires talkpipe 1.5.0b2 or later; the `composer` extra adds
+The package requires talkpipe 1.5.0 or later; the `composer` extra adds
 the Composer itself:
 
 ```bash
@@ -16,9 +16,9 @@ pip install "talkpipe-agents[composer]"
 chatterlang_composer
 ```
 
-Until 0.5.0 is released, name the pre-release, or pip installs 0.4, which
-has no `composer` extra (pip says so in a warning and installs no
-Composer): `pip install "talkpipe-agents[composer]>=0.5.0a1"`.
+The `composer` extra is in talkpipe-agents 0.5.0 and later. 0.4 has none
+(pip says so in a warning and installs no Composer), so upgrade an older
+install: `pip install --upgrade "talkpipe-agents[composer]"`.
 
 ### Choosing a model
 
