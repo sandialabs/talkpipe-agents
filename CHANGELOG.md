@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.5.0 (2026-12-29)
+
 ### Changed
 
 - **Requires talkpipe 1.5.0 or later**, the released version, in place
