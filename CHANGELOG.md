@@ -35,6 +35,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   before you see the answer. The note about one shared conversation now
   says what goes wrong ("Will mix the items") and is not counted for a
   workflow that takes typed lines, which is a conversation.
+
+### Documentation
+
+- **The figures on the examples page are measured again** on this
+  version: the large model built every workflow right in all 20 runs of
+  each example, with default models set and with none. The examples
+  checker prints the workflow of the turn before on a failure, and the
+  workflow of a run that never ends.
 - **Agent pane: no false "Will fail when run" for a step with a default
   model of its own.** With no default model configured, an edit warned
   about every step that left its model out, including a step whose
